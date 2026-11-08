@@ -32,7 +32,20 @@ from engine.gatekeeper import (
 from engine.scanner import export_scan_to_json, run_full_scan
 from engine.telegram import format_telegram_digest, send_telegram_message
 
-APP_VERSION = "7.0"
+APP_VERSION = "8.1"
+
+
+def render_html_block(html_str: str):
+    """
+    Renders pure HTML cleanly without running into Markdown's 4-space indented code block trap.
+    Removes all internal blank lines and leading spaces, and uses st.html when available.
+    """
+    compact_html = "".join(line.strip() for line in html_str.splitlines() if line.strip())
+    if hasattr(st, "html"):
+        st.html(compact_html)
+    else:
+        st.markdown(compact_html, unsafe_allow_html=True)
+
 
 st.set_page_config(
     page_title="AVP Swing Intelligence",
@@ -273,23 +286,20 @@ latest_date_str = df_all["Date"].max().strftime("%d-%b-%Y")
 # --- MINIMALIST HEADER ---
 status_badge_color = accent_green if gatekeeper.status == "PASS" else (accent_amber if gatekeeper.status == "CAUTION" else accent_rose)
 with col_head_left:
-    st.markdown(
-        textwrap.dedent(
-            f"""
-            <div class="top-header-bar">
-                <div>
-                    <span class="brand-title">📈 AVP SWING INTELLIGENCE</span>
-                    <div class="brand-subtitle">ATH & DEMA Quantitative Terminal • 50 DEMA (₹1k Risk) | 200 EMA (₹2k Risk) • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>
-                </div>
-                <div>
-                    <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 4px 14px; font-weight: 700; font-size: 0.88em; color: {status_badge_color};">
-                        ● Market: {gatekeeper.status} ({gatekeeper.score}/10)
-                    </div>
+    render_html_block(
+        f"""
+        <div class="top-header-bar">
+            <div>
+                <span class="brand-title">📈 AVP SWING INTELLIGENCE</span>
+                <div class="brand-subtitle">ATH & DEMA Quantitative Terminal • 50 DEMA (₹1k Risk) | 200 EMA (₹2k Risk) • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>
+            </div>
+            <div>
+                <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 4px 14px; font-weight: 700; font-size: 0.88em; color: {status_badge_color};">
+                    ● Market: {gatekeeper.status} ({gatekeeper.score}/10)
                 </div>
             </div>
-            """
-        ).strip(),
-        unsafe_allow_html=True,
+        </div>
+        """
     )
 
 with st.expander("ℹ️ What does the Gatekeeper Score mean?"):
@@ -312,20 +322,17 @@ for i, s in enumerate(top_3_sectors):
 above_50_pills = "".join([f'<span class="sector-pill pill-green">🟢 {s.index_name} ({s.pct_from_50_dema:+.1f}%)</span>' for s in sectors_above_50])
 above_200_pills = "".join([f'<span class="sector-pill pill-blue">🔵 {s.index_name} ({s.pct_from_200_ema:+.1f}%)</span>' for s in sectors_above_200])
 
-st.markdown(
-    textwrap.dedent(
-        f"""
-        <div class="sector-radar-box">
-            <div class="radar-title">🔥 Leading Sectors Today (Top 3 vs 50 DEMA)</div>
-            <div style="margin-bottom: 12px;">{top_3_html}</div>
-            <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🟢 Sectors Above 50 DEMA (Short-Term Momentum):</div>
-            <div style="margin-bottom: 10px;">{above_50_pills if above_50_pills else '<span style=\"color:' + text_secondary + '; font-size:0.85em;\">None currently</span>'}</div>
-            <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🔵 Sectors Above 200 EMA (Long-Term Bullish Trend):</div>
-            <div>{above_200_pills if above_200_pills else '<span style=\"color:' + text_secondary + '; font-size:0.85em;\">None currently</span>'}</div>
-        </div>
-        """
-    ).strip(),
-    unsafe_allow_html=True,
+render_html_block(
+    f"""
+    <div class="sector-radar-box">
+        <div class="radar-title">🔥 Leading Sectors Today (Top 3 vs 50 DEMA)</div>
+        <div style="margin-bottom: 12px;">{top_3_html}</div>
+        <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🟢 Sectors Above 50 DEMA (Short-Term Momentum):</div>
+        <div style="margin-bottom: 10px;">{above_50_pills if above_50_pills else '<span style="color:' + text_secondary + '; font-size:0.85em;">None currently</span>'}</div>
+        <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🔵 Sectors Above 200 EMA (Long-Term Bullish Trend):</div>
+        <div>{above_200_pills if above_200_pills else '<span style="color:' + text_secondary + '; font-size:0.85em;">None currently</span>'}</div>
+    </div>
+    """
 )
 
 # --- TABS ---
@@ -402,60 +409,57 @@ with tab1:
         sec_status = getattr(r, "sector_status_label", "⚪ Sector Info N/A")
         is_dual = r.symbol in dual_symbols
         dual_badge = (
-            '<span style="background-color: rgba(147, 51, 234, 0.18); color: #C084FC; border: 1px solid #A855F7; padding: 2px 8px; border-radius: 12px; font-size: 0.75em; font-weight: 700; margin-left: 6px;">⚡ Dual Setup (50+200)</span>'
+            f'<span style="background-color: rgba(147, 51, 234, 0.18); color: #C084FC; border: 1px solid #A855F7; padding: 2px 8px; border-radius: 12px; font-size: 0.75em; font-weight: 700; margin-left: 6px;">⚡ Dual Setup (50+200)</span>'
             if is_dual
             else ""
         )
 
         pat_summary = str(getattr(r, "pattern_summary", "")).replace(">", "&gt;")
-        card_html = textwrap.dedent(
-            f"""
-            <div class="trade-card">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
-                    <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;">
-                        <span class="stock-ticker">{r.symbol}</span>
-                        <span class="industry-tag">● {ind_name}</span>
-                        {dual_badge}
-                    </div>
-                    <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
-                        <span class="{badge_class}">{short_grade}</span>
-                        <span class="respect-badge">Respect: {respect_pct}%</span>
-                    </div>
+        card_html = f"""
+        <div class="trade-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;">
+                    <span class="stock-ticker">{r.symbol}</span>
+                    <span class="industry-tag">● {ind_name}</span>{dual_badge}
                 </div>
-                <div style="font-size: 0.88em; color: {text_secondary}; margin-bottom: 8px; line-height: 1.4;">
-                    Sector: <b style="color: {text_primary};">{sec_name} ({sec_status})</b> • Strategy: <b style="color: {text_primary};">{strat_label}</b>
-                    <div style="color: {text_secondary}; font-style: italic; margin-top: 2px;">{pat_summary}</div>
-                </div>
-                <div class="metric-strip">
-                    <div class="metric-cell">
-                        <span class="m-label">Buy Above (Stop-Limit)</span>
-                        <span class="m-value m-green">₹{r.entry_price:,.2f}</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Stop-Loss</span>
-                        <span class="m-value m-rose">₹{r.stop_loss_price:,.2f} ({r.risk_pct:.1f}%)</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">1R Sizing</span>
-                        <span class="m-value m-amber">{r.quantity} shares</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Total Risk</span>
-                        <span class="m-value">₹{r.actual_risk_amount:,.0f}</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">BE Trigger (+1.5R)</span>
-                        <span class="m-value">₹{r.breakeven_trigger_price:,.2f}</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Target (+2.0R)</span>
-                        <span class="m-value m-green">₹{r.target_price:,.2f}</span>
-                    </div>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                    <span class="{badge_class}">{short_grade}</span>
+                    <span class="respect-badge">Respect: {respect_pct}%</span>
                 </div>
             </div>
-            """
-        ).strip()
-        st.markdown(card_html, unsafe_allow_html=True)
+            <div style="font-size: 0.88em; color: {text_secondary}; margin-bottom: 8px; line-height: 1.4;">
+                Sector: <b style="color: {text_primary};">{sec_name} ({sec_status})</b> • Strategy: <b style="color: {text_primary};">{strat_label}</b>
+                <div style="color: {text_secondary}; font-style: italic; margin-top: 2px;">{pat_summary}</div>
+            </div>
+            <div class="metric-strip">
+                <div class="metric-cell">
+                    <span class="m-label">Buy Above (Stop-Limit)</span>
+                    <span class="m-value m-green">₹{r.entry_price:,.2f}</span>
+                </div>
+                <div class="metric-cell">
+                    <span class="m-label">Stop-Loss</span>
+                    <span class="m-value m-rose">₹{r.stop_loss_price:,.2f} ({r.risk_pct:.1f}%)</span>
+                </div>
+                <div class="metric-cell">
+                    <span class="m-label">1R Sizing</span>
+                    <span class="m-value m-amber">{r.quantity} shares</span>
+                </div>
+                <div class="metric-cell">
+                    <span class="m-label">Total Risk</span>
+                    <span class="m-value">₹{r.actual_risk_amount:,.0f}</span>
+                </div>
+                <div class="metric-cell">
+                    <span class="m-label">BE Trigger (+1.5R)</span>
+                    <span class="m-value">₹{r.breakeven_trigger_price:,.2f}</span>
+                </div>
+                <div class="metric-cell">
+                    <span class="m-label">Target (+2.0R)</span>
+                    <span class="m-value m-green">₹{r.target_price:,.2f}</span>
+                </div>
+            </div>
+        </div>
+        """
+        render_html_block(card_html)
 
     if not results:
         st.info("No stocks currently match the setup criteria. Market may be extended or in consolidation.")
@@ -478,7 +482,7 @@ with tab1:
                 render_trade_card(r)
         if r_200:
             if r_50:
-                st.markdown("<div style='margin-top: 24px;'></div>", unsafe_allow_html=True)
+                render_html_block("<div style='margin-top: 24px;'></div>")
             st.markdown(f"### 🛡️ **200 EMA Deep Value Swings** ({len(r_200)} Setups • 1R = ₹2,000)")
             for r in r_200:
                 render_trade_card(r)
@@ -564,8 +568,28 @@ with tab3:
 
     for s in sorted(pure_sectors_list, key=lambda x: x.pct_from_50_dema, reverse=True):
         st_color = accent_green if s.is_above_50_dema else (accent_amber if s.is_above_200_ema else accent_rose)
-        st.markdown(
-            textwrap.dedent(
+        render_html_block(
+            f"""
+            <div style="background-color: {bg_card}; border-left: 5px solid {st_color}; border: 1px solid {border_color}; border-left-width: 5px; padding: 12px 16px; margin-bottom: 8px; border-radius: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+                    <span style="font-weight: 800; font-size: 1.05em; color: {text_primary};">{s.index_name} <span style="font-weight: 500; color: {text_secondary}; font-size: 0.85em;">({s.symbol})</span></span>
+                    <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 DEMA</span>
+                </div>
+                <div style="font-size: 0.88em; color: {text_secondary}; margin-top: 4px;">
+                    Close: ₹{s.close:,.2f} • 50 DEMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
+                </div>
+            </div>
+            """
+        )
+
+    if broad_market_list:
+        render_html_block("<div style='margin-top: 24px;'></div>")
+        st.subheader(f"🏛️ Broad Market Benchmarks ({len(broad_market_list)} Indices)")
+        st.caption("Market-cap universe health (Large, Mid, Small):")
+
+        for s in sorted(broad_market_list, key=lambda x: x.pct_from_50_dema, reverse=True):
+            st_color = accent_green if s.is_above_50_dema else (accent_amber if s.is_above_200_ema else accent_rose)
+            render_html_block(
                 f"""
                 <div style="background-color: {bg_card}; border-left: 5px solid {st_color}; border: 1px solid {border_color}; border-left-width: 5px; padding: 12px 16px; margin-bottom: 8px; border-radius: 8px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
@@ -577,30 +601,4 @@ with tab3:
                     </div>
                 </div>
                 """
-            ).strip(),
-            unsafe_allow_html=True,
-        )
-
-    if broad_market_list:
-        st.markdown("<div style='margin-top: 24px;'></div>", unsafe_allow_html=True)
-        st.subheader(f"🏛️ Broad Market Benchmarks ({len(broad_market_list)} Indices)")
-        st.caption("Market-cap universe health (Large, Mid, Small):")
-
-        for s in sorted(broad_market_list, key=lambda x: x.pct_from_50_dema, reverse=True):
-            st_color = accent_green if s.is_above_50_dema else (accent_amber if s.is_above_200_ema else accent_rose)
-            st.markdown(
-                textwrap.dedent(
-                    f"""
-                    <div style="background-color: {bg_card}; border-left: 5px solid {st_color}; border: 1px solid {border_color}; border-left-width: 5px; padding: 12px 16px; margin-bottom: 8px; border-radius: 8px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-                            <span style="font-weight: 800; font-size: 1.05em; color: {text_primary};">{s.index_name} <span style="font-weight: 500; color: {text_secondary}; font-size: 0.85em;">({s.symbol})</span></span>
-                            <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 DEMA</span>
-                        </div>
-                        <div style="font-size: 0.88em; color: {text_secondary}; margin-top: 4px;">
-                            Close: ₹{s.close:,.2f} • 50 DEMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
-                        </div>
-                    </div>
-                    """
-                ).strip(),
-                unsafe_allow_html=True,
             )
