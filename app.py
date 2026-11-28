@@ -80,8 +80,8 @@ with st.sidebar:
             except Exception as e:
                 st.error(f"Sync error: {e}")
 
-# --- THEME CONTROLLER ---
-col_head_left, col_theme = st.columns([4, 1])
+# --- THEME CONTROLLER & TOP COMMAND BAR ---
+col_head_left, col_head_actions, col_theme = st.columns([2.4, 1.4, 0.7])
 with col_theme:
     selected_theme = st.radio(
         "Theme",
@@ -323,7 +323,7 @@ st.markdown(
         border-color: {accent_blue} !important;
         color: {accent_blue} !important;
     }}
-    .stButton > button p {{
+    .stButton > button p, .stButton > button span, .stButton > button div {{
         color: {text_primary} !important;
         font-weight: 700 !important;
         white-space: nowrap !important;
@@ -334,8 +334,9 @@ st.markdown(
         color: #FFFFFF !important;
         border: 1px solid #DC2626 !important;
     }}
-    .stButton > button[kind="primary"] p {{
+    .stButton > button[kind="primary"] p, .stButton > button[kind="primary"] span, .stButton > button[kind="primary"] div {{
         color: #FFFFFF !important;
+        font-weight: 700 !important;
     }}
 
     /* SINGLE-LINE LINK BUTTONS */
@@ -407,13 +408,35 @@ with col_head_left:
                 <div class="brand-subtitle">ATH & DEMA Quantitative Terminal • 50 DEMA (₹1k Risk) | 200 EMA (₹2k Risk) • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>
             </div>
             <div>
-                <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 4px 14px; font-weight: 700; font-size: 0.88em; color: {status_badge_color};">
+                <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 4px 12px; font-weight: 700; font-size: 0.84em; color: {status_badge_color};">
                     ● Market: {gatekeeper.status} ({gatekeeper.score}/10)
                 </div>
             </div>
         </div>
         """
     )
+
+with col_head_actions:
+    col_b1, col_b2 = st.columns(2)
+    run_scan_btn = col_b1.button("🚀 Run Scan", use_container_width=True, type="primary")
+    sync_eod_btn = col_b2.button("📥 Sync EOD", use_container_width=True, help="Download latest daily candles from Yahoo Finance across all 504 stocks")
+
+if sync_eod_btn:
+    with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
+        try:
+            df_all = sync_fresh_candles_to_parquet(lookback_days=35)
+            st.cache_data.clear()
+            st.session_state.pop("scan_results", None)
+            st.success(f"Synced up to {df_all['Date'].max().strftime('%d-%b-%Y')}!")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Live fetch error: {e}")
+
+if "scan_results" not in st.session_state or run_scan_btn:
+    with st.spinner("Scanning Nifty 500 stocks across 50 DEMA & 200 EMA..."):
+        # ALWAYS scan both strategies and cache all results in memory
+        raw_results = run_full_scan(df_all, strategy_id=None)
+        st.session_state["scan_results"] = raw_results
 
 with st.expander("ℹ️ What does the Gatekeeper Score mean?"):
     st.markdown(
@@ -455,16 +478,16 @@ tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡�
 # TAB 1: LIVE SCANNER
 # ==========================================
 with tab1:
-    col_c1, col_c2, col_c3, col_c4 = st.columns([1.1, 1.0, 1.1, 0.9])
+    col_c1, col_c2, col_c3 = st.columns([1.1, 1.0, 1.2])
     with col_c1:
-        selected_strategy = st.selectbox(
+        selected_strategy = st.radio(
             "Strategy Filter",
-            options=["50_DEMA", "COMBINED", "200_EMA"],
+            options=["50_DEMA", "200_EMA"],
             format_func=lambda x: {
-                "50_DEMA": "🔥 50 DEMA (₹1k Risk)",
-                "COMBINED": "⚡ Combined (50 + 200)",
-                "200_EMA": "🛡️ 200 EMA (₹2k Risk)",
+                "50_DEMA": "🔥 50 DEMA (₹1,000 Risk)",
+                "200_EMA": "🛡️ 200 DEMA (₹2,000 Risk)",
             }[x],
+            horizontal=True,
             key="strat_filter_box",
         )
     with col_c2:
@@ -487,33 +510,6 @@ with tab1:
             horizontal=True,
             key="readiness_filter_box",
         )
-    with col_c4:
-        send_tg = st.checkbox("📱 Push to TG", value=False)
-        col_btn1, col_btn2 = st.columns(2)
-        run_scan_btn = col_btn1.button("🚀 Scan", use_container_width=True, type="primary")
-        sync_eod_btn = col_btn2.button("📥 Sync", use_container_width=True, help="Download latest daily candles from Yahoo Finance across all 504 stocks")
-
-    if sync_eod_btn:
-        with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
-            try:
-                df_all = sync_fresh_candles_to_parquet(lookback_days=35)
-                st.cache_data.clear()
-                st.session_state.pop("scan_results", None)
-                st.success(f"Synced up to {df_all['Date'].max().strftime('%d-%b-%Y')}!")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Live fetch error: {e}")
-
-    if "scan_results" not in st.session_state or run_scan_btn:
-        with st.spinner("Scanning Nifty 500 stocks across 52W Leaders, DEMA pullbacks & Sectors..."):
-            strat_arg = None if selected_strategy == "COMBINED" else selected_strategy
-            raw_results = run_full_scan(df_all, strategy_id=strat_arg)
-            st.session_state["scan_results"] = raw_results
-
-            if send_tg and raw_results:
-                msg = format_telegram_digest(raw_results, gatekeeper)
-                send_telegram_message(msg)
-                st.success("Alert sent to Telegram!")
 
     results = st.session_state.get("scan_results", [])
 
@@ -604,72 +600,35 @@ with tab1:
                     atr_val = round(float(s_atr.iloc[-1]), 2)
                     atr_pct_val = round((atr_val / active_r.current_price) * 100.0, 1) if active_r.current_price > 0 else 0.0
 
-            # 1. Command Bar Header
-            c_head1, c_head2 = st.columns([1.75, 1.25])
-            with c_head1:
-                header_info = f"""
-                <div style="display: flex; align-items: baseline; gap: 8px;">
-                    <span style="font-size: 1.8em; font-weight: 900; color: {text_primary};">{active_r.symbol}</span>
-                    <span style="font-size: 1.15em; font-weight: 700; color: {accent_green};">₹{active_r.current_price:,.2f}</span>
-                    <span style="font-size: 0.85em; color: {text_secondary};">({active_r.dist_from_ma_pct:+.1f}% from {active_r.strategy_name})</span>
+            # Streamlined compact stock header (no bulky buttons, no redundant 1R strips)
+            tv_url = f"https://in.tradingview.com/chart/?symbol=NSE:{active_r.symbol}"
+            header_and_audit = f"""
+            <div style="margin-bottom: 8px;">
+                <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                    <div style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;">
+                        <span style="font-size: 1.65em; font-weight: 900; color: {text_primary};">{active_r.symbol}</span>
+                        <span style="font-size: 1.2em; font-weight: 700; color: {accent_green};">₹{active_r.current_price:,.2f}</span>
+                        <span style="font-size: 0.85em; color: {text_secondary};">({active_r.dist_from_ma_pct:+.1f}% vs {active_r.strategy_name[:7]})</span>
+                        <span style="font-size: 0.82em; color: {accent_blue}; font-weight: 600;">● {active_r.sector_name} ({active_r.sector_status_label}) • {active_r.industry}</span>
+                    </div>
+                    <div>
+                        <a href="{tv_url}" target="_blank" style="text-decoration: none; font-size: 0.82em; color: {accent_blue}; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.4); padding: 4px 10px; border-radius: 6px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                            ↗ TradingView
+                        </a>
+                    </div>
                 </div>
-                <div style="font-size: 0.85em; color: {text_secondary}; margin-top: 2px;">
-                    Sector: <b style="color: {text_primary};">{active_r.sector_name}</b> ({active_r.sector_status_label}) • Industry: <b>{active_r.industry}</b>
-                </div>
-                """
-                render_html_block(header_info)
-            with c_head2:
-                tv_url = f"https://in.tradingview.com/chart/?symbol=NSE:{active_r.symbol}"
-                st.link_button("↗ Open in TradingView", tv_url, use_container_width=True, type="secondary")
-
-            # 2. Compact 1R Execution Parameters Strip
-            exec_strip = f"""
-            <div style="display: flex; flex-wrap: wrap; align-items: center; background-color: {bg_card}; border: 1px solid {border_color}; border-radius: 8px; padding: 10px 14px; margin: 8px 0 8px 0; gap: 14px;">
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">BUY ABOVE</div>
-                    <div style="color: {accent_green}; font-weight: 800; font-size: 1.12em;">₹{active_r.entry_price:,.2f}</div>
-                </div>
-                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">STOP-LOSS</div>
-                    <div style="color: {accent_rose}; font-weight: 800; font-size: 1.12em;">₹{active_r.stop_loss_price:,.2f} <span style="font-size: 0.8em; font-weight: 600;">(-{active_r.risk_pct:.1f}%)</span></div>
-                </div>
-                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">1R SIZING (₹{active_r.target_risk_amount:,.0f} Risk)</div>
-                    <div style="color: {accent_amber}; font-weight: 800; font-size: 1.12em;">{active_r.quantity} shares</div>
-                </div>
-                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">TARGET (+2.0R)</div>
-                    <div style="color: #38BDF8; font-weight: 800; font-size: 1.12em;">₹{active_r.target_price:,.2f}</div>
-                </div>
-                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">BE (+1.5R)</div>
-                    <div style="color: {text_primary}; font-weight: 800; font-size: 1.05em;">₹{active_r.breakeven_trigger_price:,.2f}</div>
-                </div>
-                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
-                <div>
-                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">ATR (14)</div>
-                    <div style="color: {text_primary}; font-weight: 800; font-size: 1.05em;">₹{atr_val:,.2f} <span style="font-size: 0.8em; color: {text_secondary};">({atr_pct_val:.1f}%)</span></div>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                    <span class="sector-pill pill-green">✅ 52W Leader ({active_r.bars_since_ath}d ago)</span>
+                    <span class="sector-pill pill-green">✅ Golden Trend</span>
+                    <span class="sector-pill pill-green">✅ Sector Tailwind</span>
+                    <span class="sector-pill pill-green">✅ VCP Base ({active_r.base_range_pct:.1f}%)</span>
+                    <span class="sector-pill {'pill-green' if active_r.grade == 'A+' else 'pill-blue'}">{'✅ A+ Confirmed Higher-Low' if active_r.grade == 'A+' else '🟡 Grade A Base'}</span>
+                    <span class="sector-pill pill-blue">🎯 Respect: {active_r.respect_score_pct:.0f}%</span>
+                    <span class="sector-pill pill-blue">📊 ATR(14): ₹{atr_val:,.2f} ({atr_pct_val:.1f}%)</span>
                 </div>
             </div>
             """
-            render_html_block(exec_strip)
-
-            # 3. Quality Audit Pills
-            check_pills = f"""
-            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px 0;">
-                <span class="sector-pill pill-green">✅ 52W Leader ({active_r.bars_since_ath}d ago)</span>
-                <span class="sector-pill pill-green">✅ Golden Trend (50 DEMA > 200 EMA)</span>
-                <span class="sector-pill pill-green">✅ Sector Tailwind</span>
-                <span class="sector-pill pill-green">✅ VCP Base ({active_r.base_range_pct:.1f}%)</span>
-                <span class="sector-pill {'pill-green' if active_r.grade == 'A+' else 'pill-blue'}">{'✅ A+ Confirmed Higher-Low' if active_r.grade == 'A+' else '🟡 Grade A Base'}</span>
-                <span class="sector-pill pill-blue">🎯 Respect Score: {active_r.respect_score_pct:.0f}%</span>
-            </div>
-            """
-            render_html_block(check_pills)
+            render_html_block(header_and_audit)
 
             # 4. Taller Interactive Plotly Candlestick Chart (620px)
             if not stock_candles.empty:
