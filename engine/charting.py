@@ -24,7 +24,7 @@ def build_stock_candlestick_chart(
     """
     df = stock_df.tail(lookback_bars).copy().reset_index(drop=True)
     if "Date" in df.columns:
-        df["Date_Str"] = pd.to_datetime(df["Date"]).dt.strftime("%d-%b-%Y")
+        df["Date_Str"] = pd.to_datetime(df["Date"]).dt.strftime("%d %b")
     else:
         df["Date_Str"] = [f"Bar {i}" for i in range(len(df))]
 
@@ -173,7 +173,7 @@ def build_stock_candlestick_chart(
         paper_bgcolor=bg_paper,
         plot_bgcolor=bg_plot,
         margin=dict(l=10, r=10, t=10, b=10),
-        height=450,
+        height=620,
         showlegend=True,
         legend=dict(
             orientation="h",
@@ -187,12 +187,26 @@ def build_stock_candlestick_chart(
         hovermode="x unified",
     )
 
+    # X-Axes styling: Hide tick labels on top row so dates appear ONLY ONCE at the bottom
     fig.update_xaxes(
+        row=1,
+        col=1,
+        showgrid=True,
+        gridcolor=grid_color,
+        showticklabels=False,
+    )
+
+    fig.update_xaxes(
+        row=2,
+        col=1,
         showgrid=True,
         gridcolor=grid_color,
         tickfont=dict(color=sec_text_color, size=9),
         showticklabels=True,
+        nticks=10,
+        tickangle=0,
     )
+
     fig.update_yaxes(
         showgrid=True,
         gridcolor=grid_color,

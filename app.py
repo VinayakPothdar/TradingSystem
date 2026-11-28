@@ -23,7 +23,7 @@ import streamlit as st
 from engine.backtester import run_full_backtest
 from engine.charting import build_stock_candlestick_chart
 from engine.config import STRATEGIES, StrategyConfig
-from engine.data import load_all_candles
+from engine.data import load_all_candles, sync_fresh_candles_to_parquet
 from engine.gatekeeper import (
     BROAD_MARKET_SYMBOLS,
     compute_gatekeeper_score,
@@ -33,7 +33,7 @@ from engine.gatekeeper import (
 from engine.scanner import export_scan_to_json, run_full_scan
 from engine.telegram import format_telegram_digest, send_telegram_message
 
-APP_VERSION = "9.0"
+APP_VERSION = "9.1"
 
 
 def render_html_block(html_str: str):
@@ -66,6 +66,19 @@ with st.sidebar:
         st.cache_data.clear()
         st.session_state.clear()
         st.rerun()
+
+    st.markdown("---")
+    st.markdown("### 📥 Live Data Feeds")
+    if st.button("📥 Fetch Latest EOD Candles (All Stocks)", use_container_width=True, help="Downloads missing daily candles from Yahoo Finance across all 504 Nifty 500 stocks"):
+        with st.spinner("Syncing latest daily candles from Yahoo Finance across Nifty 500..."):
+            try:
+                synced_df = sync_fresh_candles_to_parquet(lookback_days=35)
+                st.cache_data.clear()
+                st.session_state.pop("scan_results", None)
+                st.success(f"Synced up to {synced_df['Date'].max().strftime('%d-%b-%Y')}!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Sync error: {e}")
 
 # --- THEME CONTROLLER ---
 col_head_left, col_theme = st.columns([4, 1])
@@ -255,6 +268,102 @@ st.markdown(
     .m-green {{ color: {accent_green}; }}
     .m-amber {{ color: {accent_amber}; }}
     .m-rose {{ color: {accent_rose}; }}
+
+    /* HIGH-CONTRAST STREAMLIT TABS */
+    .stTabs [data-baseweb="tab-list"] {{
+        gap: 8px !important;
+        background-color: transparent !important;
+        border-bottom: 2px solid {border_color} !important;
+        padding-bottom: 2px !important;
+    }}
+    .stTabs [data-baseweb="tab"] {{
+        background-color: {bg_card} !important;
+        color: {text_secondary} !important;
+        border: 1px solid {border_color} !important;
+        border-bottom: none !important;
+        border-radius: 8px 8px 0px 0px !important;
+        padding: 8px 18px !important;
+        font-weight: 700 !important;
+        font-size: 0.94em !important;
+    }}
+    .stTabs [data-baseweb="tab"]:hover {{
+        color: {text_primary} !important;
+        background-color: {bg_subcard} !important;
+    }}
+    .stTabs [aria-selected="true"] {{
+        background-color: {bg_subcard} !important;
+        color: {accent_blue} !important;
+        border: 1px solid {accent_blue} !important;
+        border-bottom: 2px solid {accent_blue} !important;
+    }}
+    .stTabs [data-baseweb="tab"] p {{
+        font-weight: 700 !important;
+        font-size: 0.95em !important;
+        margin: 0 !important;
+    }}
+
+    /* SLEEK & HIGH-CONTRAST BUTTONS */
+    .stButton > button {{
+        background-color: {badge_bg} !important;
+        color: {text_primary} !important;
+        border: 1px solid {border_color} !important;
+        border-radius: 8px !important;
+        font-weight: 700 !important;
+        font-size: 0.86em !important;
+        white-space: nowrap !important;
+        height: 38px !important;
+        min-height: 38px !important;
+        padding: 4px 14px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        transition: all 0.2s ease !important;
+    }}
+    .stButton > button:hover {{
+        border-color: {accent_blue} !important;
+        color: {accent_blue} !important;
+    }}
+    .stButton > button p {{
+        color: {text_primary} !important;
+        font-weight: 700 !important;
+        white-space: nowrap !important;
+        margin: 0 !important;
+    }}
+    .stButton > button[kind="primary"] {{
+        background-color: #EF4444 !important;
+        color: #FFFFFF !important;
+        border: 1px solid #DC2626 !important;
+    }}
+    .stButton > button[kind="primary"] p {{
+        color: #FFFFFF !important;
+    }}
+
+    /* SINGLE-LINE LINK BUTTONS */
+    a[data-testid="stLinkButton"] {{
+        white-space: nowrap !important;
+        height: 38px !important;
+        min-height: 38px !important;
+        padding: 4px 14px !important;
+        font-size: 0.86em !important;
+        font-weight: 700 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background-color: {badge_bg} !important;
+        color: {text_primary} !important;
+        border: 1px solid {border_color} !important;
+        border-radius: 8px !important;
+    }}
+    a[data-testid="stLinkButton"] p {{
+        white-space: nowrap !important;
+        color: {text_primary} !important;
+        font-weight: 700 !important;
+        margin: 0 !important;
+    }}
+    a[data-testid="stLinkButton"]:hover {{
+        border-color: {accent_blue} !important;
+        color: {accent_blue} !important;
+    }}
     </style>
     """,
     unsafe_allow_html=True,
@@ -263,7 +372,10 @@ st.markdown(
 
 @st.cache_data(ttl=1800)
 def get_cached_candles(version: str):
-    return load_all_candles()
+    try:
+        return sync_fresh_candles_to_parquet(lookback_days=35)
+    except Exception:
+        return load_all_candles()
 
 
 def get_market_data(df_all):
@@ -318,7 +430,7 @@ with st.expander("ℹ️ What does the Gatekeeper Score mean?"):
 top_3_html = ""
 ranks = ["🥇", "🥈", "🥉"]
 for i, s in enumerate(top_3_sectors):
-    top_3_html += f'<div class="leader-badge">{ranks[i]} {s.index_name} <span style="color:{accent_green}; margin-left:4px;">{s.pct_from_50_dema:+.1f}%</span></div>'
+    top_3_html += f'<div class="leader-badge">{ranks[i]} {s.index_name} <span style="color:{accent_green}; margin-left:4px;">{s.pct_from_50_dema:+.1f}% vs 50D</span></div>'
 
 above_50_pills = "".join([f'<span class="sector-pill pill-green">🟢 {s.index_name} ({s.pct_from_50_dema:+.1f}%)</span>' for s in sectors_above_50])
 above_200_pills = "".join([f'<span class="sector-pill pill-blue">🔵 {s.index_name} ({s.pct_from_200_ema:+.1f}%)</span>' for s in sectors_above_200])
@@ -326,7 +438,7 @@ above_200_pills = "".join([f'<span class="sector-pill pill-blue">🔵 {s.index_n
 render_html_block(
     f"""
     <div class="sector-radar-box">
-        <div class="radar-title">🔥 Leading Sectors Today (Top 3 vs 50 DEMA)</div>
+        <div class="radar-title">🔥 Leading Sectors vs 50 DEMA (% Position Above 50 DEMA • Data As-Of: {latest_date_str})</div>
         <div style="margin-bottom: 12px;">{top_3_html}</div>
         <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🟢 Sectors Above 50 DEMA (Short-Term Momentum):</div>
         <div style="margin-bottom: 10px;">{above_50_pills if above_50_pills else '<span style="color:' + text_secondary + '; font-size:0.85em;">None currently</span>'}</div>
@@ -343,15 +455,15 @@ tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡�
 # TAB 1: LIVE SCANNER
 # ==========================================
 with tab1:
-    col_c1, col_c2, col_c3 = st.columns([1.3, 1, 0.7])
+    col_c1, col_c2, col_c3, col_c4 = st.columns([1.1, 1.0, 1.1, 0.9])
     with col_c1:
         selected_strategy = st.selectbox(
             "Strategy Filter",
             options=["50_DEMA", "COMBINED", "200_EMA"],
             format_func=lambda x: {
-                "50_DEMA": "🔥 50 DEMA High-Momentum (1R = ₹1,000 Risk)",
-                "COMBINED": "⚡ All Setups (50 DEMA + 200 EMA)",
-                "200_EMA": "🛡️ 200 EMA Deep Value (1R = ₹2,000 Risk)",
+                "50_DEMA": "🔥 50 DEMA (₹1k Risk)",
+                "COMBINED": "⚡ Combined (50 + 200)",
+                "200_EMA": "🛡️ 200 EMA (₹2k Risk)",
             }[x],
             key="strat_filter_box",
         )
@@ -359,13 +471,38 @@ with tab1:
         grade_filter = st.radio(
             "Quality Filter",
             options=["ALL", "APLUS_ONLY"],
-            format_func=lambda x: "All Valid Setups" if x == "ALL" else "⭐ Confirmed A+ Only",
+            format_func=lambda x: "All Setups" if x == "ALL" else "⭐ Confirmed A+",
             horizontal=True,
             key="grade_filter_box",
         )
     with col_c3:
+        readiness_filter = st.radio(
+            "Setup Readiness",
+            options=["ACTIONABLE", "WATCHLIST", "ALL"],
+            format_func=lambda x: {
+                "ACTIONABLE": "🔥 Actionable",
+                "WATCHLIST": "👀 Watchlist",
+                "ALL": "⚡ All",
+            }[x],
+            horizontal=True,
+            key="readiness_filter_box",
+        )
+    with col_c4:
         send_tg = st.checkbox("📱 Push to TG", value=False)
-        run_scan_btn = st.button("🚀 Run Live Scan", use_container_width=True, type="primary")
+        col_btn1, col_btn2 = st.columns(2)
+        run_scan_btn = col_btn1.button("🚀 Scan", use_container_width=True, type="primary")
+        sync_eod_btn = col_btn2.button("📥 Sync", use_container_width=True, help="Download latest daily candles from Yahoo Finance across all 504 stocks")
+
+    if sync_eod_btn:
+        with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
+            try:
+                df_all = sync_fresh_candles_to_parquet(lookback_days=35)
+                st.cache_data.clear()
+                st.session_state.pop("scan_results", None)
+                st.success(f"Synced up to {df_all['Date'].max().strftime('%d-%b-%Y')}!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Live fetch error: {e}")
 
     if "scan_results" not in st.session_state or run_scan_btn:
         with st.spinner("Scanning Nifty 500 stocks across 52W Leaders, DEMA pullbacks & Sectors..."):
@@ -386,6 +523,11 @@ with tab1:
     if grade_filter == "APLUS_ONLY":
         results = [r for r in results if getattr(r, "grade", "A") == "A+"]
 
+    if readiness_filter == "ACTIONABLE":
+        results = [r for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"]
+    elif readiness_filter == "WATCHLIST":
+        results = [r for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST"]
+
     if not results:
         st.info("No stocks currently match the setup criteria. Market may be extended or in consolidation.")
     else:
@@ -404,7 +546,9 @@ with tab1:
         col_list, col_terminal = st.columns([1.15, 1.85], gap="large")
 
         with col_list:
-            st.markdown(f"#### 📋 Active Setups ({len(results)} Found)")
+            act_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE")
+            watch_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST")
+            st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready • 👀 {watch_count} Watchlist)")
             st.caption("Click any stock card to inspect chart and trade plan:")
 
             for r in results:
@@ -414,6 +558,9 @@ with tab1:
                 
                 short_grade = "🟢 A+ Confirmed" if r.grade == "A+" else "🟡 Grade A"
                 dist_label = f"{r.dist_from_ma_pct:+.1f}% vs {r.strategy_name[:7]}"
+                is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
+                status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
+                de_pct = getattr(r, "dist_from_entry_pct", 0.0)
                 
                 card_snippet = f"""
                 <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;">
@@ -421,6 +568,7 @@ with tab1:
                         <div>
                             <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
                             <span style="font-size: 0.8em; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
+                            {status_pill}
                         </div>
                         <div>
                             <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
@@ -431,7 +579,7 @@ with tab1:
                         <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: 0.82em;">Respect: {r.respect_score_pct:.0f}%</span>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
-                        <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
+                        <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
                         <span style="color: {accent_amber}; font-weight: 700;">{r.quantity} shares ({r.strategy_name[:7]})</span>
                     </div>
                 </div>
@@ -446,8 +594,18 @@ with tab1:
         stock_candles = df_all[df_all["Symbol"] == active_r.symbol].sort_values("Date").reset_index(drop=True)
 
         with col_terminal:
-            # Command Bar Header
-            c_head1, c_head2 = st.columns([2.2, 1.2])
+            # Compute ATR(14) dynamically or read from active_r
+            atr_val = getattr(active_r, "atr_14", 0.0)
+            atr_pct_val = getattr(active_r, "atr_pct", 0.0)
+            if (atr_val == 0.0 or atr_pct_val == 0.0) and not stock_candles.empty:
+                from engine.indicators import compute_atr
+                s_atr = compute_atr(stock_candles, 14)
+                if not s_atr.empty and pd.notna(s_atr.iloc[-1]):
+                    atr_val = round(float(s_atr.iloc[-1]), 2)
+                    atr_pct_val = round((atr_val / active_r.current_price) * 100.0, 1) if active_r.current_price > 0 else 0.0
+
+            # 1. Command Bar Header
+            c_head1, c_head2 = st.columns([1.75, 1.25])
             with c_head1:
                 header_info = f"""
                 <div style="display: flex; align-items: baseline; gap: 8px;">
@@ -464,60 +622,62 @@ with tab1:
                 tv_url = f"https://in.tradingview.com/chart/?symbol=NSE:{active_r.symbol}"
                 st.link_button("↗ Open in TradingView", tv_url, use_container_width=True, type="secondary")
 
-            # 5-Point Institutional Quality Audit Checklist
+            # 2. Compact 1R Execution Parameters Strip
+            exec_strip = f"""
+            <div style="display: flex; flex-wrap: wrap; align-items: center; background-color: {bg_card}; border: 1px solid {border_color}; border-radius: 8px; padding: 10px 14px; margin: 8px 0 8px 0; gap: 14px;">
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">BUY ABOVE</div>
+                    <div style="color: {accent_green}; font-weight: 800; font-size: 1.12em;">₹{active_r.entry_price:,.2f}</div>
+                </div>
+                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">STOP-LOSS</div>
+                    <div style="color: {accent_rose}; font-weight: 800; font-size: 1.12em;">₹{active_r.stop_loss_price:,.2f} <span style="font-size: 0.8em; font-weight: 600;">(-{active_r.risk_pct:.1f}%)</span></div>
+                </div>
+                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">1R SIZING (₹{active_r.target_risk_amount:,.0f} Risk)</div>
+                    <div style="color: {accent_amber}; font-weight: 800; font-size: 1.12em;">{active_r.quantity} shares</div>
+                </div>
+                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">TARGET (+2.0R)</div>
+                    <div style="color: #38BDF8; font-weight: 800; font-size: 1.12em;">₹{active_r.target_price:,.2f}</div>
+                </div>
+                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">BE (+1.5R)</div>
+                    <div style="color: {text_primary}; font-weight: 800; font-size: 1.05em;">₹{active_r.breakeven_trigger_price:,.2f}</div>
+                </div>
+                <div style="border-left: 1px solid {border_color}; height: 26px;"></div>
+                <div>
+                    <div style="font-size: 0.70em; font-weight: 700; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px;">ATR (14)</div>
+                    <div style="color: {text_primary}; font-weight: 800; font-size: 1.05em;">₹{atr_val:,.2f} <span style="font-size: 0.8em; color: {text_secondary};">({atr_pct_val:.1f}%)</span></div>
+                </div>
+            </div>
+            """
+            render_html_block(exec_strip)
+
+            # 3. Quality Audit Pills
             check_pills = f"""
-            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px 0;">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px 0;">
                 <span class="sector-pill pill-green">✅ 52W Leader ({active_r.bars_since_ath}d ago)</span>
                 <span class="sector-pill pill-green">✅ Golden Trend (50 DEMA > 200 EMA)</span>
                 <span class="sector-pill pill-green">✅ Sector Tailwind</span>
                 <span class="sector-pill pill-green">✅ VCP Base ({active_r.base_range_pct:.1f}%)</span>
                 <span class="sector-pill {'pill-green' if active_r.grade == 'A+' else 'pill-blue'}">{'✅ A+ Confirmed Higher-Low' if active_r.grade == 'A+' else '🟡 Grade A Base'}</span>
+                <span class="sector-pill pill-blue">🎯 Respect Score: {active_r.respect_score_pct:.0f}%</span>
             </div>
             """
             render_html_block(check_pills)
 
-            # Interactive Plotly Candlestick Chart
+            # 4. Taller Interactive Plotly Candlestick Chart (620px)
             if not stock_candles.empty:
                 # Enrich with moving averages for chart
                 from engine.indicators import enrich_candles
                 enriched_stock = enrich_candles(stock_candles)
                 fig = build_stock_candlestick_chart(enriched_stock, active_r, is_dark=is_dark)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-            # 1R Execution Blueprint Card
-            exec_card_html = f"""
-            <div style="background-color: {bg_card}; border: 1px solid {border_color}; border-radius: 10px; padding: 14px 18px; margin-top: 10px;">
-                <div style="font-size: 0.85em; font-weight: 800; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
-                    🎯 1R Execution Blueprint (Target Risk = ₹{active_r.target_risk_amount:,.0f})
-                </div>
-                <div class="metric-strip" style="margin-top: 0;">
-                    <div class="metric-cell">
-                        <span class="m-label">Buy Above (Stop-Limit)</span>
-                        <span class="m-value m-green">₹{active_r.entry_price:,.2f}</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Stop-Loss Level</span>
-                        <span class="m-value m-rose">₹{active_r.stop_loss_price:,.2f} (-{active_r.risk_pct:.1f}%)</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">1R Position Sizing</span>
-                        <span class="m-value m-amber">{active_r.quantity} shares</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Breakeven Trigger (+1.5R)</span>
-                        <span class="m-value">₹{active_r.breakeven_trigger_price:,.2f}</span>
-                    </div>
-                    <div class="metric-cell">
-                        <span class="m-label">Target 1 (+2.0R)</span>
-                        <span class="m-value m-green">₹{active_r.target_price:,.2f}</span>
-                    </div>
-                </div>
-                <div style="font-size: 0.84em; color: {text_secondary}; font-style: italic; margin-top: 10px;">
-                    Pattern Notes: {active_r.pattern_summary} • 52W High: ₹{active_r.ath_price:,.1f} ({active_r.corr_from_ath_pct:+.1f}% pullback)
-                </div>
-            </div>
-            """
-            render_html_block(exec_card_html)
 
 # ==========================================
 # TAB 2: BACKTESTING HUB

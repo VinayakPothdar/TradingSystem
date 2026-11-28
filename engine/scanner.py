@@ -17,7 +17,7 @@ Strict Institutional Filters:
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 import numpy as np
 import pandas as pd
 
@@ -75,6 +75,10 @@ class ScanResult:
     check_higher_low: bool = False
     high_52w_price: float = 0.0
     tradingview_url: str = ""
+    atr_14: float = 0.0
+    atr_pct: float = 0.0
+    setup_status: str = "ACTIONABLE"  # "ACTIONABLE", "WATCHLIST", "EXTENDED"
+    dist_from_entry_pct: float = 0.0
 
 
 def scan_single_stock(
@@ -108,40 +112,42 @@ def scan_single_stock(
     leader_bars = min(bars_since_ath, bars_since_52w)
     effective_leader_high = high_52w if bars_since_52w <= bars_since_ath else ath_price
 
-    # Filter 1: Pullback window from 52W High or ATH (within 3 to 120 bars for 50 DEMA, 3 to 180 bars for 200 EMA)
-    max_ath_days = 120 if strategy.id == "50_DEMA" else 180
+    # Filter 1: Pullback window from 52W High or ATH (within 3 to 180 bars)
+    max_ath_days = 180
     if not (3 <= leader_bars <= max_ath_days):
         return None
 
-    # Filter 2: Macro Trend Alignment & No Death Cross
-    # Price must be above 200 EMA support zone
-    if curr_close < ema_200 * 0.97:
-        return None
-    # Mandatory Golden Trend: 50 DEMA must be >= 200 EMA across swing setups (prevents death-cross traps like Marico)
-    if dema_50 < ema_200 * 0.995:
+    # Filter 2: Macro Trend Alignment
+    # Price must be in long-term structural proximity
+    if curr_close < ema_200 * 0.94:
         return None
 
-    # Filter 3: Sector Tailwind Gate (Sector must be above its 200 EMA)
+    # For 50 DEMA: Must maintain primary bull alignment (50 DEMA near or above 200 EMA)
+    if strategy.id == "50_DEMA" and dema_50 < ema_200 * 0.98:
+        return None
+
+    # Sector context (used for quality scoring & badges)
     industry, sector_name, sector_status, is_sector_bullish = get_stock_sector_info(
         symbol, industry_map, sector_regimes
     )
-    if sector_name in sector_regimes:
-        sec = sector_regimes[sector_name]
-        if not sec.is_above_200_ema:
-            return None
 
-    # Filter 4: Proximity to Support MA
+    # Filter 3: EMA Anchor & Proximity
+    # Stock must have tested within +3.5% of MA in past 15 bars
+    ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
+    recent_15 = enriched.tail(15)
+    recent_sup = recent_15[ma_col]
+    min_dist_to_ma = ((recent_15["Low"] - recent_sup) / recent_sup).min()
+    if min_dist_to_ma > 0.035:
+        return None
+
     sup_val = dema_50 if strategy.id == "50_DEMA" else ema_200
     dist_pct = ((curr_close - sup_val) / sup_val) * 100.0
-    if not (-3.0 <= dist_pct <= 4.0):
+    min_dist = -4.0 if strategy.id == "50_DEMA" else -5.0
+    max_dist = 6.5 if strategy.id == "50_DEMA" else 8.0
+    if not (min_dist <= dist_pct <= max_dist):
         return None
 
-    # Filter 5: Prior 20 bars held above MA
-    prior_window = enriched.iloc[max(0, len(enriched) - 21) : -1]
-    if prior_window["Close"].mean() < sup_val * 0.97:
-        return None
-
-    # Filter 6: Base Contraction (Last 4 to 8 bars)
+    # Filter 4: Base Contraction (4-8 bars for 50 DEMA <= 10%, 4-12 bars for 200 EMA <= 12%)
     base_window = enriched.tail(strategy.max_base_length)
     if len(base_window) < strategy.min_base_length:
         return None
@@ -149,11 +155,12 @@ def scan_single_stock(
     base_high = float(base_window["High"].max())
     base_low = float(base_window["Low"].min())
     base_range = (base_high - base_low) / base_low
+    max_allowed_base = 0.10 if strategy.id == "50_DEMA" else 0.12
 
-    if base_range > 0.075:  # Max 7.5% base range
+    if base_range > max_allowed_base:
         return None
 
-    # Filter 7: Higher-Low Confirmation Pattern
+    # Filter 5: Higher-Low Confirmation Pattern
     ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
     hl_res = detect_higher_low_pattern(
         enriched,
@@ -177,12 +184,19 @@ def scan_single_stock(
     entry_price = round(base_high + 0.05, 2)
     sl_price = round(effective_low - (strategy.stop_atr_mult * curr_atr), 2)
 
+    # Anti-Chasing Filter: If price has already broken out > 1.2% past Entry, it's extended / near target
+    dist_from_entry = round(((curr_close - entry_price) / entry_price) * 100.0, 2)
+    if dist_from_entry > 1.2:
+        return None
+
+    setup_status = "ACTIONABLE" if dist_from_entry >= -2.5 else "WATCHLIST"
+
     risk_per_share = entry_price - sl_price
     if risk_per_share <= 0:
         return None
 
     risk_pct = (risk_per_share / entry_price) * 100.0
-    if not (1.5 <= risk_pct <= 7.5):
+    if not (1.5 <= risk_pct <= 8.5):
         return None
 
     # Position sizing
@@ -190,15 +204,15 @@ def scan_single_stock(
         entry_price=entry_price,
         stop_loss_price=sl_price,
         target_risk=strategy.default_risk,
-        max_risk_pct=strategy.max_base_contraction,
+        max_risk_pct=max_allowed_base,
     )
 
     if not sizing.is_valid or sizing.quantity < 1:
         return None
 
-    # Filter 8: Moving Average Respect Score (>= 40% win rate)
+    # Filter 6: Moving Average Respect Score (>= 30% historical affinity)
     respect = compute_ma_respect_score(enriched, ma_col=ma_col, lookback_bars=250)
-    if respect["respect_pct"] < 40.0:
+    if respect["respect_pct"] < 30.0:
         return None
 
     candle_date = str(latest["Date"])[:10] if "Date" in latest else ""
@@ -242,6 +256,10 @@ def scan_single_stock(
         check_higher_low=has_hl,
         high_52w_price=round(high_52w, 2),
         tradingview_url=f"https://in.tradingview.com/chart/?symbol=NSE:{symbol}",
+        atr_14=round(curr_atr, 2),
+        atr_pct=round((curr_atr / curr_close) * 100.0, 1),
+        setup_status=setup_status,
+        dist_from_entry_pct=dist_from_entry,
     )
 
 
@@ -282,9 +300,10 @@ def run_full_scan(df_all: pd.DataFrame, strategy_id: Optional[str] = None) -> Li
     return results
 
 
-def export_scan_to_json(results: List[ScanResult], output_path: Path) -> None:
+def export_scan_to_json(results: List[ScanResult], output_path: Union[Path, str]) -> None:
     """Exports scan results to JSON."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
     data = [asdict(r) for r in results]
-    with open(output_path, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
