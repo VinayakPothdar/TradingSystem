@@ -122,8 +122,8 @@ def scan_single_stock(
     if curr_close < ema_200 * 0.94:
         return None
 
-    # For 50 DEMA: Must maintain primary bull alignment (50 DEMA near or above 200 EMA)
-    if strategy.id == "50_DEMA" and dema_50 < ema_200 * 0.98:
+    # For 50 EMA: Must maintain primary bull alignment (50 EMA near or above 200 EMA)
+    if "50" in strategy.id and dema_50 < ema_200 * 0.98:
         return None
 
     # Sector context (used for quality scoring & badges)
@@ -133,21 +133,21 @@ def scan_single_stock(
 
     # Filter 3: EMA Anchor & Proximity
     # Stock must have tested within +3.5% of MA in past 15 bars
-    ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
+    ma_col = "EMA_50" if "50" in strategy.id else "EMA_200"
     recent_15 = enriched.tail(15)
     recent_sup = recent_15[ma_col]
     min_dist_to_ma = ((recent_15["Low"] - recent_sup) / recent_sup).min()
     if min_dist_to_ma > 0.035:
         return None
 
-    sup_val = dema_50 if strategy.id == "50_DEMA" else ema_200
+    sup_val = dema_50 if "50" in strategy.id else ema_200
     dist_pct = ((curr_close - sup_val) / sup_val) * 100.0
-    min_dist = -4.0 if strategy.id == "50_DEMA" else -5.0
-    max_dist = 6.5 if strategy.id == "50_DEMA" else 8.0
+    min_dist = -4.0 if "50" in strategy.id else -5.0
+    max_dist = 6.5 if "50" in strategy.id else 8.0
     if not (min_dist <= dist_pct <= max_dist):
         return None
 
-    # Filter 4: Base Contraction (4-8 bars for 50 DEMA <= 10%, 4-12 bars for 200 EMA <= 12%)
+    # Filter 4: Base Contraction (4-8 bars for 50 EMA <= 10%, 4-12 bars for 200 EMA <= 12%)
     base_window = enriched.tail(strategy.max_base_length)
     if len(base_window) < strategy.min_base_length:
         return None
@@ -155,13 +155,13 @@ def scan_single_stock(
     base_high = float(base_window["High"].max())
     base_low = float(base_window["Low"].min())
     base_range = (base_high - base_low) / base_low
-    max_allowed_base = 0.10 if strategy.id == "50_DEMA" else 0.12
+    max_allowed_base = 0.10 if "50" in strategy.id else 0.12
 
     if base_range > max_allowed_base:
         return None
 
     # Filter 5: Higher-Low Confirmation Pattern
-    ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
+    ma_col = "EMA_50" if "50" in strategy.id else "EMA_200"
     hl_res = detect_higher_low_pattern(
         enriched,
         ma_col=ma_col,
@@ -265,11 +265,13 @@ def scan_single_stock(
 
 def run_full_scan(df_all: pd.DataFrame, strategy_id: Optional[str] = None) -> List[ScanResult]:
     """
-    Scans all stocks in df_all across selected strategy (or both 50 DEMA & 200 EMA).
+    Scans all stocks in df_all across selected strategy (or both 50 EMA & 200 EMA).
     Returns list of ScanResult sorted by Grade (A+ first) and Respect Score.
     """
     strategies_to_run = (
-        [STRATEGIES[strategy_id]] if strategy_id and strategy_id in STRATEGIES else list(STRATEGIES.values())
+        [STRATEGIES[strategy_id]]
+        if strategy_id and strategy_id in STRATEGIES
+        else [STRATEGIES["50_EMA"], STRATEGIES["200_EMA"]]
     )
 
     industry_map = load_symbol_industry_map()

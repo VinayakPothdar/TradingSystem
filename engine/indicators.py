@@ -56,7 +56,8 @@ def enrich_candles(df: pd.DataFrame, ath_lookback_days: int = 180) -> pd.DataFra
             data["Date"] = pd.to_datetime(data["Date"])
             data = data.sort_values("Date").reset_index(drop=True)
 
-    data["DEMA_50"] = compute_dema(data["Close"], 50)
+    data["EMA_50"] = compute_ema(data["Close"], 50)
+    data["DEMA_50"] = data["EMA_50"]  # Alias for backward compatibility
     data["EMA_200"] = compute_ema(data["Close"], 200)
     data["ATR_14"] = compute_atr(data, 14)
 

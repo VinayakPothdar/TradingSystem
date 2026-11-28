@@ -70,14 +70,15 @@ def build_stock_candlestick_chart(
         col=1,
     )
 
-    # 2. 50 DEMA Line
-    if "DEMA_50" in df.columns:
+    # 2. 50 EMA Line
+    ma_50_col = "EMA_50" if "EMA_50" in df.columns else ("DEMA_50" if "DEMA_50" in df.columns else None)
+    if ma_50_col:
         fig.add_trace(
             go.Scatter(
                 x=df["Date_Str"],
-                y=df["DEMA_50"],
+                y=df[ma_50_col],
                 mode="lines",
-                name="50 DEMA",
+                name="50 EMA",
                 line=dict(color=dema_color, width=2.2),
             ),
             row=1,

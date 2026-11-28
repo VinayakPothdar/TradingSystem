@@ -1,7 +1,7 @@
 """
 High-Performance Unified Backtesting Engine (Vectorized / NumPy Accelerated):
 Simulates 8.5 years of historical trades in sub-2 seconds for:
-- 50 DEMA Pullback (1R = ₹1,000 Risk)
+- 50 EMA Pullback (1R = ₹1,000 Risk)
 - 200 EMA Pullback (1R = ₹2,000 Risk)
 - Combined Portfolio Strategy
 """
@@ -47,7 +47,7 @@ def simulate_stock_numpy(data: pd.DataFrame, symbol: str, strategy: StrategyConf
     if n < strategy.ma_period + 40:
         return []
 
-    ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
+    ma_col = "EMA_50" if ("50" in strategy.id) else "EMA_200"
 
     highs = data["High"].to_numpy(dtype=np.float32)
     lows = data["Low"].to_numpy(dtype=np.float32)
@@ -273,8 +273,8 @@ def run_full_backtest(df_all: pd.DataFrame, strategy_id: str = "COMBINED") -> tu
     Runs accelerated 8.5-year backtest across all stocks in df_all.
     """
     if strategy_id == "COMBINED":
-        strats = list(STRATEGIES.values())
-        strat_name = "Combined Portfolio (50 DEMA @ ₹1k + 200 EMA @ ₹2k)"
+        strats = [STRATEGIES["50_EMA"], STRATEGIES["200_EMA"]]
+        strat_name = "Combined Portfolio (50 EMA @ ₹1k + 200 EMA @ ₹2k)"
     else:
         strats = [STRATEGIES[strategy_id]]
         strat_name = STRATEGIES[strategy_id].name

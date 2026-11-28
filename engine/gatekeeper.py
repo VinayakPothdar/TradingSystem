@@ -48,6 +48,18 @@ class RegimeStatus:
     is_above_200_ema: bool
     trend_state: str  # BULLISH, CAUTION, DEFENSIVE
 
+    @property
+    def ema_50(self) -> float:
+        return self.dema_50
+
+    @property
+    def pct_from_50_ema(self) -> float:
+        return self.pct_from_50_dema
+
+    @property
+    def is_above_50_ema(self) -> bool:
+        return self.is_above_50_dema
+
 
 @dataclass
 class GatekeeperReport:
@@ -81,7 +93,7 @@ def evaluate_index_regime(df: Optional[pd.DataFrame], name: str, symbol: str) ->
     data = df.sort_values("Date").reset_index(drop=True)
     close = data["Close"]
 
-    dema_50 = compute_dema(close, 50).iloc[-1]
+    dema_50 = compute_ema(close, 50).iloc[-1]  # Standard 50-day EMA
     ema_200 = compute_ema(close, min(200, len(close))).iloc[-1] if len(close) >= 100 else dema_50
     curr_close = float(close.iloc[-1])
 

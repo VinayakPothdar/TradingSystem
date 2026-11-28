@@ -1,6 +1,6 @@
 """
 Central configuration for TradingSystem Engine.
-Defines parameters for 50 DEMA (₹1k risk) and 200 EMA (₹2k risk) strategies.
+Defines parameters for 50 EMA (₹1k risk) and 200 EMA (₹2k risk) strategies.
 """
 
 from dataclasses import dataclass
@@ -11,9 +11,9 @@ from typing import Literal
 class StrategyConfig:
     id: str
     name: str
-    ma_type: Literal["DEMA", "EMA", "SMA"]
+    ma_type: Literal["EMA", "SMA"]
     ma_period: int
-    default_risk: float               # 1R Risk amount (₹1,000 for 50 DEMA, ₹2,000 for 200 EMA)
+    default_risk: float               # 1R Risk amount (₹1,000 for 50 EMA, ₹2,000 for 200 EMA)
     max_base_contraction: float       # Max base width, e.g. 0.07 (7%)
     min_base_length: int              # Min bars in consolidation
     max_base_length: int              # Max bars in consolidation
@@ -27,10 +27,10 @@ class StrategyConfig:
     hl_max_lookback: int              # Max bars for T1 -> H1 -> T2 sequence
 
 
-STRATEGY_50_DEMA = StrategyConfig(
-    id="50_DEMA",
-    name="50 DEMA Pullback",
-    ma_type="DEMA",
+STRATEGY_50_EMA = StrategyConfig(
+    id="50_EMA",
+    name="50 EMA Pullback",
+    ma_type="EMA",
     ma_period=50,
     default_risk=1000.0,              # ₹1,000 1R Risk
     max_base_contraction=0.07,         # 7.0% Max Base Contraction
@@ -40,7 +40,7 @@ STRATEGY_50_DEMA = StrategyConfig(
     breakeven_trigger_r=1.5,
     target_r=2.0,
     ath_lookback_days=180,
-    ma_tolerance_pct=0.015,            # ±1.5% from 50 DEMA
+    ma_tolerance_pct=0.015,            # ±1.5% from 50 EMA
     hl_min_jump_pct=0.03,              # 3% reaction jump
     hl_max_lookback=25,
 )
@@ -64,7 +64,8 @@ STRATEGY_200_EMA = StrategyConfig(
 )
 
 STRATEGIES = {
-    "50_DEMA": STRATEGY_50_DEMA,
+    "50_EMA": STRATEGY_50_EMA,
+    "50_DEMA": STRATEGY_50_EMA,       # Backward-compatibility alias
     "200_EMA": STRATEGY_200_EMA,
 }
 

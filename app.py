@@ -2,11 +2,11 @@
 AVP Swing Intelligence — Modern Quantitative Trading Terminal
 Clean UI with Dynamic Theme Switcher (🌙 Dark / ☀️ Light).
 - Sector Radar:
-  Line 1: Top 3 Leading Sectors Today (vs 50 DEMA)
-  Line 2: Sectors Above 50 DEMA (Short-Term Momentum)
+  Line 1: Top 3 Leading Sectors Today (vs 50 EMA)
+  Line 2: Sectors Above 50 EMA (Short-Term Momentum)
   Line 3: Sectors Above 200 EMA (Long-Term Bullish Trend)
 - Minimalist Header with Gatekeeper Market Regime
-- Live Scanner: 50 DEMA & 200 EMA Systematic Setups
+- Live Scanner: 50 EMA & 200 EMA Systematic Setups
 - Grade A+ (Confirmed Higher-Low) vs Grade A (First-Touch Base)
 - EMA Respect Scores & 1-Tap GTT Copy Cards
 - Backtesting Hub: 8.5-Year Systematic Simulation
@@ -185,7 +185,7 @@ with col_brand:
     col_date, col_sync = st.columns([2.6, 1.0])
     with col_date:
         st.markdown(
-            f'<div class="brand-subtitle" style="font-size: 0.82em; color: {text_secondary}; line-height: 28px;">ATH & DEMA Terminal • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>',
+            f'<div class="brand-subtitle" style="font-size: 0.82em; color: {text_secondary}; line-height: 28px;">ATH & EMA Terminal • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>',
             unsafe_allow_html=True,
         )
     with col_sync:
@@ -203,7 +203,7 @@ if sync_eod_btn:
             st.error(f"Live fetch error: {e}")
 
 if "scan_results" not in st.session_state:
-    with st.spinner("Scanning Nifty 500 stocks across 50 DEMA & 200 EMA..."):
+    with st.spinner("Scanning Nifty 500 stocks across 50 EMA & 200 EMA..."):
         raw_results = run_full_scan(df_all, strategy_id=None)
         st.session_state["scan_results"] = raw_results
 
@@ -627,17 +627,17 @@ with st.expander("ℹ️ What does the Gatekeeper Score mean?"):
         """
         **The Gatekeeper is your Macro Market Traffic Light.**
         * Over **70% of individual stock breakouts fail** when the broad market (Nifty 50 & Nifty Midcap) is falling below its moving averages.
-        * **🟢 PASS (8–10)**: Broad indices are cleanly above 50 DEMA. Full risk deployment.
+        * **🟢 PASS (8–10)**: Broad indices are cleanly above 50 EMA. Full risk deployment.
         * **🟡 CAUTION (5–7)**: Market is pulling back near moving averages. Deploy selectively—favor **Grade A+ Confirmed Higher-Low** setups only.
         * **🔴 BLOCK (0–4)**: Market is broken below 200 EMA. Pause opening new breakout trades.
         """
     )
 
-# --- SECTOR RADAR (LINE 1: TOP 3, LINE 2: ABOVE 50 DEMA, LINE 3: ABOVE 200 EMA) ---
+# --- SECTOR RADAR (LINE 1: TOP 3, LINE 2: ABOVE 50 EMA, LINE 3: ABOVE 200 EMA) ---
 top_3_html = ""
 ranks = ["🥇", "🥈", "🥉"]
 for i, s in enumerate(top_3_sectors):
-    top_3_html += f'<div class="leader-badge">{ranks[i]} {s.index_name} <span style="color:{accent_green}; margin-left:4px;">{s.pct_from_50_dema:+.1f}% vs 50D</span></div>'
+    top_3_html += f'<div class="leader-badge">{ranks[i]} {s.index_name} <span style="color:{accent_green}; margin-left:4px;">{s.pct_from_50_dema:+.1f}% vs 50E</span></div>'
 
 above_50_pills = "".join([f'<span class="sector-pill pill-green">🟢 {s.index_name} ({s.pct_from_50_dema:+.1f}%)</span>' for s in sectors_above_50])
 above_200_pills = "".join([f'<span class="sector-pill pill-blue">🔵 {s.index_name} ({s.pct_from_200_ema:+.1f}%)</span>' for s in sectors_above_200])
@@ -645,9 +645,9 @@ above_200_pills = "".join([f'<span class="sector-pill pill-blue">🔵 {s.index_n
 render_html_block(
     f"""
     <div class="sector-radar-box">
-        <div class="radar-title">🔥 Leading Sectors vs 50 DEMA (% Position Above 50 DEMA • Data As-Of: {latest_date_str})</div>
+        <div class="radar-title">🔥 Leading Sectors vs 50 EMA (% Position Above 50 EMA • Data As-Of: {latest_date_str})</div>
         <div style="margin-bottom: 12px;">{top_3_html}</div>
-        <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🟢 Sectors Above 50 DEMA (Short-Term Momentum):</div>
+        <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🟢 Sectors Above 50 EMA (Short-Term Momentum):</div>
         <div style="margin-bottom: 10px;">{above_50_pills if above_50_pills else '<span style="color:' + text_secondary + '; font-size:0.85em;">None currently</span>'}</div>
         <div style="font-size: 0.85em; font-weight: 700; color: {text_primary}; margin-bottom: 4px;">🔵 Sectors Above 200 EMA (Long-Term Bullish Trend):</div>
         <div>{above_200_pills if above_200_pills else '<span style="color:' + text_secondary + '; font-size:0.85em;">None currently</span>'}</div>
@@ -714,10 +714,10 @@ with tab1:
     with col_c1:
         selected_strategy = st.radio(
             "Strategy Filter",
-            options=["50_DEMA", "200_EMA"],
+            options=["50_EMA", "200_EMA"],
             format_func=lambda x: {
-                "50_DEMA": "🔥 50 DEMA",
-                "200_EMA": "🛡️ 200 DEMA",
+                "50_EMA": "🔥 50 EMA",
+                "200_EMA": "🛡️ 200 EMA",
             }[x],
             horizontal=True,
             key="strat_filter_box",
@@ -744,18 +744,21 @@ with tab1:
         )
     with col_c4:
         st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
-        run_scan_btn = st.button("🚀 Run Scan", type="primary", use_container_width=True, help="Scan all 504 stocks across 50 DEMA and 200 EMA")
+        run_scan_btn = st.button("🚀 Run Scan", type="primary", use_container_width=True, help="Scan all 504 stocks across 50 EMA and 200 EMA")
 
     if run_scan_btn:
-        with st.spinner("Scanning Nifty 500 stocks across 50 DEMA & 200 EMA..."):
+        with st.spinner("Scanning Nifty 500 stocks across 50 EMA & 200 EMA..."):
             raw_results = run_full_scan(df_all, strategy_id=None)
             st.session_state["scan_results"] = raw_results
             st.rerun()
 
     results = st.session_state.get("scan_results", [])
 
-    if selected_strategy in ["50_DEMA", "200_EMA"]:
-        results = [r for r in results if r.strategy_id == selected_strategy]
+    if selected_strategy in ["50_EMA", "200_EMA"]:
+        results = [
+            r for r in results
+            if (r.strategy_id == selected_strategy or (selected_strategy == "50_EMA" and "50" in r.strategy_id))
+        ]
 
     if grade_filter == "APLUS_ONLY":
         results = [r for r in results if getattr(r, "grade", "A") == "A+"]
@@ -915,12 +918,12 @@ with tab1:
 # ==========================================
 with tab2:
     st.subheader("8.5-Year Systematic Simulation Hub")
-    st.caption("2018 – Present • 50 DEMA vs 200 EMA Systematic Simulation")
+    st.caption("2018 – Present • 50 EMA vs 200 EMA Systematic Simulation")
 
     bt_strat = st.selectbox(
         "Select Backtest Strategy",
-        options=["COMBINED", "50_DEMA", "200_EMA"],
-        format_func=lambda x: "Combined Portfolio (50 DEMA + 200 EMA)" if x == "COMBINED" else STRATEGIES[x].name,
+        options=["COMBINED", "50_EMA", "200_EMA"],
+        format_func=lambda x: "Combined Portfolio (50 EMA + 200 EMA)" if x == "COMBINED" else STRATEGIES[x].name,
         key="bt_strat_select",
     )
 
@@ -983,7 +986,7 @@ with tab3:
     ]
 
     st.subheader(f"📊 Sectoral & Thematic Indices ({len(pure_sectors_list)} Sectors)")
-    st.caption("Ranked by momentum relative to 50 DEMA:")
+    st.caption("Ranked by momentum relative to 50 EMA:")
 
     for s in sorted(pure_sectors_list, key=lambda x: x.pct_from_50_dema, reverse=True):
         st_color = accent_green if s.is_above_50_dema else (accent_amber if s.is_above_200_ema else accent_rose)
@@ -992,10 +995,10 @@ with tab3:
             <div style="background-color: {bg_card}; border-left: 5px solid {st_color}; border: 1px solid {border_color}; border-left-width: 5px; padding: 12px 16px; margin-bottom: 8px; border-radius: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
                     <span style="font-weight: 800; font-size: 1.05em; color: {text_primary};">{s.index_name} <span style="font-weight: 500; color: {text_secondary}; font-size: 0.85em;">({s.symbol})</span></span>
-                    <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 DEMA</span>
+                    <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 EMA</span>
                 </div>
                 <div style="font-size: 0.88em; color: {text_secondary}; margin-top: 4px;">
-                    Close: ₹{s.close:,.2f} • 50 DEMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
+                    Close: ₹{s.close:,.2f} • 50 EMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
                 </div>
             </div>
             """
@@ -1011,13 +1014,13 @@ with tab3:
             render_html_block(
                 f"""
                 <div style="background-color: {bg_card}; border-left: 5px solid {st_color}; border: 1px solid {border_color}; border-left-width: 5px; padding: 12px 16px; margin-bottom: 8px; border-radius: 8px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-                        <span style="font-weight: 800; font-size: 1.05em; color: {text_primary};">{s.index_name} <span style="font-weight: 500; color: {text_secondary}; font-size: 0.85em;">({s.symbol})</span></span>
-                        <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 DEMA</span>
-                    </div>
-                    <div style="font-size: 0.88em; color: {text_secondary}; margin-top: 4px;">
-                        Close: ₹{s.close:,.2f} • 50 DEMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
-                    </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+                    <span style="font-weight: 800; font-size: 1.05em; color: {text_primary};">{s.index_name} <span style="font-weight: 500; color: {text_secondary}; font-size: 0.85em;">({s.symbol})</span></span>
+                    <span style="font-weight: 800; color: {st_color};">{s.pct_from_50_dema:+.1f}% vs 50 EMA</span>
                 </div>
-                """
-            )
+                <div style="font-size: 0.88em; color: {text_secondary}; margin-top: 4px;">
+                    Close: ₹{s.close:,.2f} • 50 EMA: ₹{s.dema_50:,.2f} • 200 EMA: ₹{s.ema_200:,.2f} ({s.pct_from_200_ema:+.1f}%) • State: <b style="color: {st_color};">{s.trend_state}</b>
+                </div>
+            </div>
+            """
+        )
