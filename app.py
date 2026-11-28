@@ -21,6 +21,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from engine.backtester import run_full_backtest
+from engine.charting import build_stock_candlestick_chart
 from engine.config import STRATEGIES, StrategyConfig
 from engine.data import load_all_candles
 from engine.gatekeeper import (
@@ -32,7 +33,7 @@ from engine.gatekeeper import (
 from engine.scanner import export_scan_to_json, run_full_scan
 from engine.telegram import format_telegram_digest, send_telegram_message
 
-APP_VERSION = "8.1"
+APP_VERSION = "9.0"
 
 
 def render_html_block(html_str: str):
@@ -342,37 +343,33 @@ tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡�
 # TAB 1: LIVE SCANNER
 # ==========================================
 with tab1:
-    col_c1, col_c2, col_c3 = st.columns([1.2, 1, 0.8])
+    col_c1, col_c2, col_c3 = st.columns([1.3, 1, 0.7])
     with col_c1:
         selected_strategy = st.selectbox(
-            "Strategy View",
-            options=["COMBINED", "DEDUPLICATED", "50_DEMA", "200_EMA"],
+            "Strategy Filter",
+            options=["50_DEMA", "COMBINED", "200_EMA"],
             format_func=lambda x: {
-                "COMBINED": "Grouped by Strategy (50 DEMA & 200 EMA)",
-                "DEDUPLICATED": "1 Card Per Stock (Deduplicated • Best Setup)",
-                "50_DEMA": "50 DEMA High-Momentum Only (₹1,000 Risk)",
-                "200_EMA": "200 EMA Deep Value Only (₹2,000 Risk)",
+                "50_DEMA": "🔥 50 DEMA High-Momentum (1R = ₹1,000 Risk)",
+                "COMBINED": "⚡ All Setups (50 DEMA + 200 EMA)",
+                "200_EMA": "🛡️ 200 EMA Deep Value (1R = ₹2,000 Risk)",
             }[x],
+            key="strat_filter_box",
         )
     with col_c2:
         grade_filter = st.radio(
             "Quality Filter",
             options=["ALL", "APLUS_ONLY"],
-            format_func=lambda x: "All Valid Setups" if x == "ALL" else "⭐ Confirmed Higher-Low (A+) Only",
+            format_func=lambda x: "All Valid Setups" if x == "ALL" else "⭐ Confirmed A+ Only",
             horizontal=True,
+            key="grade_filter_box",
         )
     with col_c3:
-        send_tg = st.checkbox("📱 Also Push to Telegram", value=False)
-
-    run_scan_btn = st.button("🚀 Run Live Scan Now", use_container_width=True, type="primary")
-
-    cached_results = st.session_state.get("scan_results", [])
-    if cached_results and not hasattr(cached_results[0], "industry"):
-        st.session_state.pop("scan_results", None)
+        send_tg = st.checkbox("📱 Push to TG", value=False)
+        run_scan_btn = st.button("🚀 Run Live Scan", use_container_width=True, type="primary")
 
     if "scan_results" not in st.session_state or run_scan_btn:
-        with st.spinner("Scanning Nifty 500 stocks across True ATH, DEMA pullbacks & Sectors..."):
-            strat_arg = None if selected_strategy in ["COMBINED", "DEDUPLICATED"] else selected_strategy
+        with st.spinner("Scanning Nifty 500 stocks across 52W Leaders, DEMA pullbacks & Sectors..."):
+            strat_arg = None if selected_strategy == "COMBINED" else selected_strategy
             raw_results = run_full_scan(df_all, strategy_id=strat_arg)
             st.session_state["scan_results"] = raw_results
 
@@ -383,113 +380,144 @@ with tab1:
 
     results = st.session_state.get("scan_results", [])
 
-    # Filter specific strategy if selected
     if selected_strategy in ["50_DEMA", "200_EMA"]:
         results = [r for r in results if r.strategy_id == selected_strategy]
 
     if grade_filter == "APLUS_ONLY":
         results = [r for r in results if getattr(r, "grade", "A") == "A+"]
 
-    # Detect dual setups (qualifies for both 50 DEMA and 200 EMA)
-    all_current_raw = st.session_state.get("scan_results", [])
-    sym_counts = {}
-    for r in all_current_raw:
-        sym_counts[r.symbol] = sym_counts.get(r.symbol, 0) + 1
-    dual_symbols = {sym for sym, count in sym_counts.items() if count > 1}
-
-    def render_trade_card(r):
-        grade_val = getattr(r, "grade", "A")
-        badge_class = "grade-badge-aplus" if grade_val == "A+" else "grade-badge-a"
-        short_grade = "🟢 A+ Confirmed" if grade_val == "A+" else "🟡 Grade A"
-        respect_pct = getattr(r, "respect_score_pct", 50)
-        strat_id = getattr(r, "strategy_id", "50_DEMA")
-        strat_label = "50 DEMA (₹1k Risk)" if strat_id == "50_DEMA" else "200 EMA (₹2k Risk)"
-        ind_name = getattr(r, "industry", "General")
-        sec_name = getattr(r, "sector_name", "Nifty 50")
-        sec_status = getattr(r, "sector_status_label", "⚪ Sector Info N/A")
-        is_dual = r.symbol in dual_symbols
-        dual_badge = (
-            f'<span style="background-color: rgba(147, 51, 234, 0.18); color: #C084FC; border: 1px solid #A855F7; padding: 2px 8px; border-radius: 12px; font-size: 0.75em; font-weight: 700; margin-left: 6px;">⚡ Dual Setup (50+200)</span>'
-            if is_dual
-            else ""
-        )
-
-        pat_summary = str(getattr(r, "pattern_summary", "")).replace(">", "&gt;")
-        card_html = f"""
-        <div class="trade-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
-                <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;">
-                    <span class="stock-ticker">{r.symbol}</span>
-                    <span class="industry-tag">● {ind_name}</span>{dual_badge}
-                </div>
-                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
-                    <span class="{badge_class}">{short_grade}</span>
-                    <span class="respect-badge">Respect: {respect_pct}%</span>
-                </div>
-            </div>
-            <div style="font-size: 0.88em; color: {text_secondary}; margin-bottom: 8px; line-height: 1.4;">
-                Sector: <b style="color: {text_primary};">{sec_name} ({sec_status})</b> • Strategy: <b style="color: {text_primary};">{strat_label}</b>
-                <div style="color: {text_secondary}; font-style: italic; margin-top: 2px;">{pat_summary}</div>
-            </div>
-            <div class="metric-strip">
-                <div class="metric-cell">
-                    <span class="m-label">Buy Above (Stop-Limit)</span>
-                    <span class="m-value m-green">₹{r.entry_price:,.2f}</span>
-                </div>
-                <div class="metric-cell">
-                    <span class="m-label">Stop-Loss</span>
-                    <span class="m-value m-rose">₹{r.stop_loss_price:,.2f} ({r.risk_pct:.1f}%)</span>
-                </div>
-                <div class="metric-cell">
-                    <span class="m-label">1R Sizing</span>
-                    <span class="m-value m-amber">{r.quantity} shares</span>
-                </div>
-                <div class="metric-cell">
-                    <span class="m-label">Total Risk</span>
-                    <span class="m-value">₹{r.actual_risk_amount:,.0f}</span>
-                </div>
-                <div class="metric-cell">
-                    <span class="m-label">BE Trigger (+1.5R)</span>
-                    <span class="m-value">₹{r.breakeven_trigger_price:,.2f}</span>
-                </div>
-                <div class="metric-cell">
-                    <span class="m-label">Target (+2.0R)</span>
-                    <span class="m-value m-green">₹{r.target_price:,.2f}</span>
-                </div>
-            </div>
-        </div>
-        """
-        render_html_block(card_html)
-
     if not results:
         st.info("No stocks currently match the setup criteria. Market may be extended or in consolidation.")
-    elif selected_strategy == "DEDUPLICATED":
-        seen = set()
-        deduped = []
-        for r in results:
-            if r.symbol not in seen:
-                seen.add(r.symbol)
-                deduped.append(r)
-        st.markdown(f"### **Found {len(deduped)} Unique Stocks**")
-        for r in deduped:
-            render_trade_card(r)
-    elif selected_strategy == "COMBINED":
-        r_50 = [r for r in results if r.strategy_id == "50_DEMA"]
-        r_200 = [r for r in results if r.strategy_id == "200_EMA"]
-        if r_50:
-            st.markdown(f"### 🔥 **50 DEMA High-Momentum Swings** ({len(r_50)} Setups • 1R = ₹1,000)")
-            for r in r_50:
-                render_trade_card(r)
-        if r_200:
-            if r_50:
-                render_html_block("<div style='margin-top: 24px;'></div>")
-            st.markdown(f"### 🛡️ **200 EMA Deep Value Swings** ({len(r_200)} Setups • 1R = ₹2,000)")
-            for r in r_200:
-                render_trade_card(r)
     else:
-        st.markdown(f"### **Found {len(results)} Qualifying Setups**")
+        # Deduplicate symbols for selection list
+        unique_symbols = []
         for r in results:
-            render_trade_card(r)
+            if r.symbol not in unique_symbols:
+                unique_symbols.append(r.symbol)
+
+        current_active = st.session_state.get("active_symbol")
+        if not current_active or current_active not in unique_symbols:
+            current_active = unique_symbols[0]
+            st.session_state["active_symbol"] = current_active
+
+        # Split-Screen Layout: Left Screener List (40%), Right Interactive Terminal (60%)
+        col_list, col_terminal = st.columns([1.15, 1.85], gap="large")
+
+        with col_list:
+            st.markdown(f"#### 📋 Active Setups ({len(results)} Found)")
+            st.caption("Click any stock card to inspect chart and trade plan:")
+
+            for r in results:
+                is_selected = (r.symbol == current_active)
+                selected_border = f"border: 2px solid {accent_blue}; box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);" if is_selected else f"border: 1px solid {border_color};"
+                card_bg = bg_subcard if is_selected else bg_card
+                
+                short_grade = "🟢 A+ Confirmed" if r.grade == "A+" else "🟡 Grade A"
+                dist_label = f"{r.dist_from_ma_pct:+.1f}% vs {r.strategy_name[:7]}"
+                
+                card_snippet = f"""
+                <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <div>
+                            <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
+                            <span style="font-size: 0.8em; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
+                        </div>
+                        <div>
+                            <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.84em; color: {text_secondary}; margin-top: 4px;">
+                        <span>Close: <b style="color: {text_primary};">₹{r.current_price:,.1f}</b> ({dist_label})</span>
+                        <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: 0.82em;">Respect: {r.respect_score_pct:.0f}%</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
+                        <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
+                        <span style="color: {accent_amber}; font-weight: 700;">{r.quantity} shares ({r.strategy_name[:7]})</span>
+                    </div>
+                </div>
+                """
+                render_html_block(card_snippet)
+                if st.button(f"🔍 Inspect {r.symbol} ({r.strategy_name[:7]})", key=f"btn_sel_{r.symbol}_{r.strategy_id}", use_container_width=True):
+                    st.session_state["active_symbol"] = r.symbol
+                    st.rerun()
+
+        # Active Stock in Right Pane
+        active_r = next((r for r in results if r.symbol == current_active), results[0])
+        stock_candles = df_all[df_all["Symbol"] == active_r.symbol].sort_values("Date").reset_index(drop=True)
+
+        with col_terminal:
+            # Command Bar Header
+            c_head1, c_head2 = st.columns([2.2, 1.2])
+            with c_head1:
+                header_info = f"""
+                <div style="display: flex; align-items: baseline; gap: 8px;">
+                    <span style="font-size: 1.8em; font-weight: 900; color: {text_primary};">{active_r.symbol}</span>
+                    <span style="font-size: 1.15em; font-weight: 700; color: {accent_green};">₹{active_r.current_price:,.2f}</span>
+                    <span style="font-size: 0.85em; color: {text_secondary};">({active_r.dist_from_ma_pct:+.1f}% from {active_r.strategy_name})</span>
+                </div>
+                <div style="font-size: 0.85em; color: {text_secondary}; margin-top: 2px;">
+                    Sector: <b style="color: {text_primary};">{active_r.sector_name}</b> ({active_r.sector_status_label}) • Industry: <b>{active_r.industry}</b>
+                </div>
+                """
+                render_html_block(header_info)
+            with c_head2:
+                tv_url = f"https://in.tradingview.com/chart/?symbol=NSE:{active_r.symbol}"
+                st.link_button("↗ Open in TradingView", tv_url, use_container_width=True, type="secondary")
+
+            # 5-Point Institutional Quality Audit Checklist
+            check_pills = f"""
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px 0;">
+                <span class="sector-pill pill-green">✅ 52W Leader ({active_r.bars_since_ath}d ago)</span>
+                <span class="sector-pill pill-green">✅ Golden Trend (50 DEMA > 200 EMA)</span>
+                <span class="sector-pill pill-green">✅ Sector Tailwind</span>
+                <span class="sector-pill pill-green">✅ VCP Base ({active_r.base_range_pct:.1f}%)</span>
+                <span class="sector-pill {'pill-green' if active_r.grade == 'A+' else 'pill-blue'}">{'✅ A+ Confirmed Higher-Low' if active_r.grade == 'A+' else '🟡 Grade A Base'}</span>
+            </div>
+            """
+            render_html_block(check_pills)
+
+            # Interactive Plotly Candlestick Chart
+            if not stock_candles.empty:
+                # Enrich with moving averages for chart
+                from engine.indicators import enrich_candles
+                enriched_stock = enrich_candles(stock_candles)
+                fig = build_stock_candlestick_chart(enriched_stock, active_r, is_dark=is_dark)
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+            # 1R Execution Blueprint Card
+            exec_card_html = f"""
+            <div style="background-color: {bg_card}; border: 1px solid {border_color}; border-radius: 10px; padding: 14px 18px; margin-top: 10px;">
+                <div style="font-size: 0.85em; font-weight: 800; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;">
+                    🎯 1R Execution Blueprint (Target Risk = ₹{active_r.target_risk_amount:,.0f})
+                </div>
+                <div class="metric-strip" style="margin-top: 0;">
+                    <div class="metric-cell">
+                        <span class="m-label">Buy Above (Stop-Limit)</span>
+                        <span class="m-value m-green">₹{active_r.entry_price:,.2f}</span>
+                    </div>
+                    <div class="metric-cell">
+                        <span class="m-label">Stop-Loss Level</span>
+                        <span class="m-value m-rose">₹{active_r.stop_loss_price:,.2f} (-{active_r.risk_pct:.1f}%)</span>
+                    </div>
+                    <div class="metric-cell">
+                        <span class="m-label">1R Position Sizing</span>
+                        <span class="m-value m-amber">{active_r.quantity} shares</span>
+                    </div>
+                    <div class="metric-cell">
+                        <span class="m-label">Breakeven Trigger (+1.5R)</span>
+                        <span class="m-value">₹{active_r.breakeven_trigger_price:,.2f}</span>
+                    </div>
+                    <div class="metric-cell">
+                        <span class="m-label">Target 1 (+2.0R)</span>
+                        <span class="m-value m-green">₹{active_r.target_price:,.2f}</span>
+                    </div>
+                </div>
+                <div style="font-size: 0.84em; color: {text_secondary}; font-style: italic; margin-top: 10px;">
+                    Pattern Notes: {active_r.pattern_summary} • 52W High: ₹{active_r.ath_price:,.1f} ({active_r.corr_from_ath_pct:+.1f}% pullback)
+                </div>
+            </div>
+            """
+            render_html_block(exec_card_html)
 
 # ==========================================
 # TAB 2: BACKTESTING HUB

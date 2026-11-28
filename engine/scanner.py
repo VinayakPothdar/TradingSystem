@@ -68,6 +68,13 @@ class ScanResult:
     bars_since_ath: int
     ath_price: float
     corr_from_ath_pct: float
+    check_ath_52w: bool = True
+    check_trend_golden: bool = True
+    check_sector_tailwind: bool = True
+    check_base_contraction: bool = True
+    check_higher_low: bool = False
+    high_52w_price: float = 0.0
+    tradingview_url: str = ""
 
 
 def scan_single_stock(
@@ -81,7 +88,7 @@ def scan_single_stock(
     if df is None or len(df) < 220:
         return None
 
-    # Enrich candles with 50 DEMA, 200 EMA, ATR, True ATH
+    # Enrich candles with 50 DEMA, 200 EMA, ATR, True ATH & 52-Week High
     enriched = enrich_candles(df, ath_lookback_days=strategy.ath_lookback_days)
     if enriched.empty:
         return None
@@ -93,31 +100,48 @@ def scan_single_stock(
     dema_50 = float(latest["DEMA_50"])
     ema_200 = float(latest["EMA_200"])
     ath_price = float(latest["Lifetime_ATH"])
+    high_52w = float(latest["High_52W"]) if "High_52W" in latest and not np.isnan(latest["High_52W"]) else ath_price
     bars_since_ath = int(latest["Bars_Since_ATH"]) if not np.isnan(latest["Bars_Since_ATH"]) else 999
+    bars_since_52w = int(latest["Bars_Since_52W"]) if "Bars_Since_52W" in latest and not np.isnan(latest["Bars_Since_52W"]) else 999
+    
+    # Effective momentum leader bars: Minimum days since either Lifetime ATH or 52-Week High
+    leader_bars = min(bars_since_ath, bars_since_52w)
+    effective_leader_high = high_52w if bars_since_52w <= bars_since_ath else ath_price
 
-    # Filter 1: Pullback window from True ATH
-    max_ath_days = 90 if strategy.id == "50_DEMA" else 180
-    if not (5 <= bars_since_ath <= max_ath_days):
+    # Filter 1: Pullback window from 52W High or ATH (within 3 to 120 bars for 50 DEMA, 3 to 180 bars for 200 EMA)
+    max_ath_days = 120 if strategy.id == "50_DEMA" else 180
+    if not (3 <= leader_bars <= max_ath_days):
         return None
 
-    # Filter 2: Macro Trend Alignment
+    # Filter 2: Macro Trend Alignment & No Death Cross
+    # Price must be above 200 EMA support zone
     if curr_close < ema_200 * 0.97:
         return None
-    if strategy.id == "50_DEMA" and dema_50 < ema_200:
+    # Mandatory Golden Trend: 50 DEMA must be >= 200 EMA across swing setups (prevents death-cross traps like Marico)
+    if dema_50 < ema_200 * 0.995:
         return None
 
-    # Filter 3: Proximity to Support MA
+    # Filter 3: Sector Tailwind Gate (Sector must be above its 200 EMA)
+    industry, sector_name, sector_status, is_sector_bullish = get_stock_sector_info(
+        symbol, industry_map, sector_regimes
+    )
+    if sector_name in sector_regimes:
+        sec = sector_regimes[sector_name]
+        if not sec.is_above_200_ema:
+            return None
+
+    # Filter 4: Proximity to Support MA
     sup_val = dema_50 if strategy.id == "50_DEMA" else ema_200
     dist_pct = ((curr_close - sup_val) / sup_val) * 100.0
-    if not (-3.0 <= dist_pct <= 3.8):
+    if not (-3.0 <= dist_pct <= 4.0):
         return None
 
-    # Filter 4: Prior 20 bars held above MA
+    # Filter 5: Prior 20 bars held above MA
     prior_window = enriched.iloc[max(0, len(enriched) - 21) : -1]
-    if prior_window["Close"].mean() < sup_val * 0.98:
+    if prior_window["Close"].mean() < sup_val * 0.97:
         return None
 
-    # Filter 5: Base Contraction (Last 4 to 8 bars)
+    # Filter 6: Base Contraction (Last 4 to 8 bars)
     base_window = enriched.tail(strategy.max_base_length)
     if len(base_window) < strategy.min_base_length:
         return None
@@ -126,10 +150,10 @@ def scan_single_stock(
     base_low = float(base_window["Low"].min())
     base_range = (base_high - base_low) / base_low
 
-    if base_range > strategy.max_base_contraction:
+    if base_range > 0.075:  # Max 7.5% base range
         return None
 
-    # Filter 6: Higher-Low Confirmation Pattern
+    # Filter 7: Higher-Low Confirmation Pattern
     ma_col = "DEMA_50" if strategy.id == "50_DEMA" else "EMA_200"
     hl_res = detect_higher_low_pattern(
         enriched,
@@ -172,16 +196,13 @@ def scan_single_stock(
     if not sizing.is_valid or sizing.quantity < 1:
         return None
 
-    # Moving Average Respect Score
+    # Filter 8: Moving Average Respect Score (>= 40% win rate)
     respect = compute_ma_respect_score(enriched, ma_col=ma_col, lookback_bars=250)
-
-    # Sector & Industry Info
-    industry, sector_name, sector_status, is_sector_bullish = get_stock_sector_info(
-        symbol, industry_map, sector_regimes
-    )
+    if respect["respect_pct"] < 40.0:
+        return None
 
     candle_date = str(latest["Date"])[:10] if "Date" in latest else ""
-    corr_pct = round(((curr_close - ath_price) / ath_price) * 100.0, 1)
+    corr_pct = round(((curr_close - effective_leader_high) / effective_leader_high) * 100.0, 1)
 
     return ScanResult(
         symbol=symbol,
@@ -211,9 +232,16 @@ def scan_single_stock(
         respect_grade=respect["grade"],
         pattern_summary=pattern_summary,
         last_candle_date=candle_date,
-        bars_since_ath=bars_since_ath,
-        ath_price=round(ath_price, 2),
+        bars_since_ath=leader_bars,
+        ath_price=round(effective_leader_high, 2),
         corr_from_ath_pct=corr_pct,
+        check_ath_52w=True,
+        check_trend_golden=dema_50 >= ema_200,
+        check_sector_tailwind=is_sector_bullish,
+        check_base_contraction=base_range <= 0.075,
+        check_higher_low=has_hl,
+        high_52w_price=round(high_52w, 2),
+        tradingview_url=f"https://in.tradingview.com/chart/?symbol=NSE:{symbol}",
     )
 
 

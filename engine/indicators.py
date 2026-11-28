@@ -47,6 +47,8 @@ def enrich_candles(df: pd.DataFrame, ath_lookback_days: int = 180) -> pd.DataFra
     - 50 DEMA, 200 EMA
     - ATR 14
     - True Lifetime ATH (cummax) & Days Since ATH
+    - Rolling 52-Week High (250 bars) & Days Since 52W High
+    - Leader High (minimum days since either Lifetime ATH or 52W High)
     """
     data = df.copy()
     if not isinstance(data.index, pd.DatetimeIndex):
@@ -60,13 +62,26 @@ def enrich_candles(df: pd.DataFrame, ath_lookback_days: int = 180) -> pd.DataFra
 
     # True Lifetime ATH
     data["Lifetime_ATH"] = data["High"].cummax()
-    
-    # Track when the last ATH occurred
     is_ath = (data["High"] >= data["Lifetime_ATH"] - 1e-4)
     ath_indices = np.where(is_ath, data.index, np.nan)
     data["Last_ATH_Index"] = pd.Series(ath_indices, index=data.index).ffill()
     data["Bars_Since_ATH"] = data.index - data["Last_ATH_Index"]
-    data["Is_ATH_Active"] = data["Bars_Since_ATH"] <= ath_lookback_days
+
+    # Rolling 52-Week (250 trading bars) High
+    data["High_52W"] = data["High"].rolling(window=250, min_periods=60).max()
+    is_52w = data["High"] >= (data["High_52W"] - 1e-4)
+    high_52w_indices = np.where(is_52w, data.index, np.nan)
+    data["Last_52W_Index"] = pd.Series(high_52w_indices, index=data.index).ffill()
+    data["Bars_Since_52W"] = data.index - data["Last_52W_Index"]
+
+    # Effective Momentum High: Minimum bars since either Lifetime ATH or 52-Week High
+    data["Bars_Since_Leader_High"] = np.fmin(data["Bars_Since_ATH"], data["Bars_Since_52W"])
+    data["Leader_High_Price"] = np.where(
+        data["Bars_Since_52W"] <= data["Bars_Since_ATH"],
+        data["High_52W"],
+        data["Lifetime_ATH"],
+    )
+    data["Is_ATH_Active"] = data["Bars_Since_Leader_High"] <= ath_lookback_days
 
     return data
 
