@@ -80,20 +80,66 @@ with st.sidebar:
             except Exception as e:
                 st.error(f"Sync error: {e}")
 
-# --- THEME CONTROLLER & TOP COMMAND BAR ---
-col_head_left, col_head_actions, col_theme = st.columns([2.6, 1.1, 0.9])
+# --- DATA CACHING & ENGINE INITIALIZATION ---
+@st.cache_data(ttl=1800)
+def get_cached_candles(version: str):
+    try:
+        return sync_fresh_candles_to_parquet(lookback_days=35)
+    except Exception:
+        return load_all_candles()
+
+
+def get_market_data(df_all):
+    indices_dict = {}
+    for sym in ["^NSEI", "^NSMIDCP", "^NSEBANK", "^INDIAVIX"]:
+        sub = df_all[df_all["Symbol"] == sym]
+        if sub.empty:
+            sub = df_all[df_all["Symbol"] == sym.replace("^", "")]
+        if not sub.empty:
+            indices_dict[sym] = sub.sort_values("Date").reset_index(drop=True)
+    gk = compute_gatekeeper_score(indices_dict)
+    sec_regimes = get_all_sector_regimes(df_all)
+    top_3, above_50, above_200, below_200 = get_sector_leaderboard(sec_regimes)
+    return gk, sec_regimes, top_3, above_50, above_200, below_200
+
+
+df_all = get_cached_candles(APP_VERSION)
+gatekeeper, sector_regimes, top_3_sectors, sectors_above_50, sectors_above_200, sectors_below_200 = get_market_data(df_all)
+latest_date_str = df_all["Date"].max().strftime("%d-%b-%Y")
+
+# --- TOP COMMAND BAR: BRAND, MINI SYNC, AND PAGE-LEVEL SETTINGS ---
+col_brand, col_view, col_density, col_theme = st.columns([1.5, 0.85, 0.85, 0.8])
+
+with col_view:
+    layout_mode = st.radio(
+        "View Mode",
+        options=["INLINE", "SPLIT"],
+        format_func=lambda x: "📱 Mobile" if x == "INLINE" else "🖥️ Split",
+        horizontal=True,
+        key="page_layout_mode",
+    )
+
+with col_density:
+    density_mode = st.radio(
+        "Density",
+        options=["COMPACT", "RELAX"],
+        format_func=lambda x: "📐 Compact" if x == "COMPACT" else "🧘 Relax",
+        horizontal=True,
+        key="page_density_mode",
+    )
+
 with col_theme:
     selected_theme = st.radio(
         "Theme",
         options=["🌙 Dark", "☀️ Light"],
         horizontal=True,
-        label_visibility="collapsed",
-        key="theme_toggle",
+        key="page_theme_toggle",
     )
 
 is_dark = selected_theme == "🌙 Dark"
+is_compact = density_mode == "COMPACT"
 
-# Dynamic CSS Injection for Theme
+# Theme Colors
 if is_dark:
     bg_main = "#080C14"
     bg_card = "#0F172A"
@@ -120,6 +166,57 @@ else:
     accent_amber = "#D97706"
     badge_bg = "#E2E8F0"
     badge_border = "#94A3B8"
+
+status_badge_color = accent_green if gatekeeper.status == "PASS" else (accent_amber if gatekeeper.status == "CAUTION" else accent_rose)
+
+# Populate Brand & Mini Sync in col_brand
+with col_brand:
+    st.markdown(
+        f"""
+        <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; flex-wrap: wrap;">
+            <span class="brand-title" style="font-size: {'1.25em' if is_compact else '1.45em'}; font-weight: 800; color: {text_primary};">📈 AVP SWING INTELLIGENCE</span>
+            <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 2px 8px; font-weight: 700; font-size: 0.74em; color: {status_badge_color}; white-space: nowrap;">
+                ● Market: {gatekeeper.status} ({gatekeeper.score}/10)
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    col_date, col_sync = st.columns([2.6, 1.0])
+    with col_date:
+        st.markdown(
+            f'<div class="brand-subtitle" style="font-size: 0.82em; color: {text_secondary}; line-height: 28px;">ATH & DEMA Terminal • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>',
+            unsafe_allow_html=True,
+        )
+    with col_sync:
+        sync_eod_btn = st.button("📥 Sync", key="sync_btn_mini", help="Fetch latest daily candles from Yahoo Finance across all 504 stocks")
+
+if sync_eod_btn:
+    with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
+        try:
+            df_all = sync_fresh_candles_to_parquet(lookback_days=35)
+            st.cache_data.clear()
+            st.session_state.pop("scan_results", None)
+            st.success(f"Synced up to {df_all['Date'].max().strftime('%d-%b-%Y')}!")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Live fetch error: {e}")
+
+if "scan_results" not in st.session_state:
+    with st.spinner("Scanning Nifty 500 stocks across 50 DEMA & 200 EMA..."):
+        raw_results = run_full_scan(df_all, strategy_id=None)
+        st.session_state["scan_results"] = raw_results
+
+# Dynamic Layout Density Variables
+card_pad = "6px 10px" if is_compact else "12px 14px"
+card_margin = "4px" if is_compact else "8px"
+radar_pad = "8px 12px" if is_compact else "16px 20px"
+radar_margin = "10px" if is_compact else "20px"
+tab_pad = "4px 12px" if is_compact else "8px 18px"
+tab_font = "0.86em" if is_compact else "0.94em"
+sym_size = "1.0em" if is_compact else "1.15em"
+font_sm = "0.78em" if is_compact else "0.84em"
+font_xs = "0.74em" if is_compact else "0.80em"
 
 st.markdown(
     f"""
@@ -213,9 +310,9 @@ st.markdown(
     .sector-radar-box {{
         background-color: {bg_card};
         border: 1px solid {border_color};
-        border-radius: 12px;
-        padding: 16px 20px;
-        margin-bottom: 20px;
+        border-radius: {'8px' if is_compact else '12px'};
+        padding: {radar_pad};
+        margin-bottom: {radar_margin};
         box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }}
     .radar-title {{
@@ -344,9 +441,9 @@ st.markdown(
         border: 1px solid {border_color} !important;
         border-bottom: none !important;
         border-radius: 8px 8px 0px 0px !important;
-        padding: 8px 18px !important;
+        padding: {tab_pad} !important;
         font-weight: 700 !important;
-        font-size: 0.94em !important;
+        font-size: {tab_font} !important;
     }}
     .stTabs [data-baseweb="tab"]:hover {{
         color: {text_primary} !important;
@@ -441,7 +538,7 @@ st.markdown(
     div[class*="st-key-card_wrap_"] {{
         position: relative !important;
         cursor: pointer !important;
-        margin-bottom: 8px !important;
+        margin-bottom: {card_margin} !important;
     }}
     div[class*="st-key-card_wrap_"]:hover {{
         transform: translateY(-2px);
@@ -469,6 +566,27 @@ st.markdown(
         background: transparent !important;
         margin: 0 !important;
         padding: 0 !important;
+    }}
+
+    /* MINI SYNC BUTTON BESIDE DATE */
+    div[class*="st-key-sync_btn_mini"] button {{
+        height: 28px !important;
+        min-height: 28px !important;
+        padding: 2px 10px !important;
+        font-size: 0.8em !important;
+        font-weight: 700 !important;
+        border-radius: 6px !important;
+        margin-top: -3px !important;
+    }}
+
+    /* ACTIVE STOCK CONTAINER (BORDER WRAPPER - PREVENTS EMPTY BOXES) */
+    div[data-testid="stVerticalBlockBorderWrapper"] {{
+        background-color: {bg_subcard} !important;
+        border: 1.5px solid {accent_blue} !important;
+        border-radius: {'8px' if is_compact else '10px'} !important;
+        padding: {'8px 10px' if is_compact else '14px 16px'} !important;
+        margin-top: 4px !important;
+        margin-bottom: {'8px' if is_compact else '14px'} !important;
     }}
 
     /* SINGLE-LINE LINK BUTTONS */
@@ -503,69 +621,6 @@ st.markdown(
 )
 
 
-@st.cache_data(ttl=1800)
-def get_cached_candles(version: str):
-    try:
-        return sync_fresh_candles_to_parquet(lookback_days=35)
-    except Exception:
-        return load_all_candles()
-
-
-def get_market_data(df_all):
-    indices_dict = {}
-    for sym in ["^NSEI", "^NSMIDCP", "^NSEBANK", "^INDIAVIX"]:
-        sub = df_all[df_all["Symbol"] == sym]
-        if sub.empty:
-            sub = df_all[df_all["Symbol"] == sym.replace("^", "")]
-        if not sub.empty:
-            indices_dict[sym] = sub.sort_values("Date").reset_index(drop=True)
-    gk = compute_gatekeeper_score(indices_dict)
-    sec_regimes = get_all_sector_regimes(df_all)
-    top_3, above_50, above_200, below_200 = get_sector_leaderboard(sec_regimes)
-    return gk, sec_regimes, top_3, above_50, above_200, below_200
-
-
-df_all = get_cached_candles(APP_VERSION)
-gatekeeper, sector_regimes, top_3_sectors, sectors_above_50, sectors_above_200, sectors_below_200 = get_market_data(df_all)
-latest_date_str = df_all["Date"].max().strftime("%d-%b-%Y")
-
-# --- MINIMALIST HEADER ---
-status_badge_color = accent_green if gatekeeper.status == "PASS" else (accent_amber if gatekeeper.status == "CAUTION" else accent_rose)
-with col_head_left:
-    render_html_block(
-        f"""
-        <div class="top-header-bar">
-            <div>
-                <span class="brand-title">📈 AVP SWING INTELLIGENCE</span>
-                <div class="brand-subtitle">ATH & DEMA Quantitative Terminal • 50 DEMA | 200 DEMA • Data As-Of: <b style="color:{text_primary};">{latest_date_str}</b></div>
-            </div>
-            <div>
-                <div style="display: inline-block; background-color: {badge_bg}; border: 1.5px solid {status_badge_color}; border-radius: 20px; padding: 4px 12px; font-weight: 700; font-size: 0.84em; color: {status_badge_color};">
-                    ● Market: {gatekeeper.status} ({gatekeeper.score}/10)
-                </div>
-            </div>
-        </div>
-        """
-    )
-
-with col_head_actions:
-    sync_eod_btn = st.button("📥 Sync EOD", use_container_width=True, help="Download latest daily candles from Yahoo Finance across all 504 stocks")
-
-if sync_eod_btn:
-    with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
-        try:
-            df_all = sync_fresh_candles_to_parquet(lookback_days=35)
-            st.cache_data.clear()
-            st.session_state.pop("scan_results", None)
-            st.success(f"Synced up to {df_all['Date'].max().strftime('%d-%b-%Y')}!")
-            st.rerun()
-        except Exception as e:
-            st.error(f"Live fetch error: {e}")
-
-if "scan_results" not in st.session_state:
-    with st.spinner("Scanning Nifty 500 stocks across 50 DEMA & 200 EMA..."):
-        raw_results = run_full_scan(df_all, strategy_id=None)
-        st.session_state["scan_results"] = raw_results
 
 with st.expander("ℹ️ What does the Gatekeeper Score mean?"):
     st.markdown(
@@ -601,7 +656,7 @@ render_html_block(
 )
 
 # --- HELPER: RENDER ACTIVE STOCK TERMINAL VIEW ---
-def render_active_stock_view(active_r, df_candles, is_dark=True):
+def render_active_stock_view(active_r, df_candles, is_dark=True, is_compact=False):
     stock_candles = df_candles[df_candles["Symbol"] == active_r.symbol].sort_values("Date").reset_index(drop=True)
     atr_val = getattr(active_r, "atr_14", 0.0)
     atr_pct_val = getattr(active_r, "atr_pct", 0.0)
@@ -614,16 +669,16 @@ def render_active_stock_view(active_r, df_candles, is_dark=True):
 
     tv_url = f"https://in.tradingview.com/chart/?symbol=NSE:{active_r.symbol}"
     header_and_audit = f"""
-    <div style="margin-bottom: 8px; margin-top: 4px;">
-        <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+    <div style="margin-bottom: {'4px' if is_compact else '8px'}; margin-top: {'2px' if is_compact else '4px'};">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: {'4px' if is_compact else '6px'};">
             <div style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;">
-                <span style="font-size: 1.55em; font-weight: 900; color: {text_primary};">{active_r.symbol}</span>
-                <span style="font-size: 1.15em; font-weight: 700; color: {accent_green};">₹{active_r.current_price:,.2f}</span>
-                <span style="font-size: 0.85em; color: {text_secondary};">({active_r.dist_from_ma_pct:+.1f}% vs {active_r.strategy_name[:7]})</span>
-                <span style="font-size: 0.82em; color: {accent_blue}; font-weight: 600;">● {active_r.sector_name} ({active_r.sector_status_label}) • {active_r.industry}</span>
+                <span style="font-size: {'1.3em' if is_compact else '1.55em'}; font-weight: 900; color: {text_primary};">{active_r.symbol}</span>
+                <span style="font-size: {'1.05em' if is_compact else '1.15em'}; font-weight: 700; color: {accent_green};">₹{active_r.current_price:,.2f}</span>
+                <span style="font-size: {'0.8em' if is_compact else '0.85em'}; color: {text_secondary};">({active_r.dist_from_ma_pct:+.1f}% vs {active_r.strategy_name[:7]})</span>
+                <span style="font-size: {'0.78em' if is_compact else '0.82em'}; color: {accent_blue}; font-weight: 600;">● {active_r.sector_name} ({active_r.sector_status_label}) • {active_r.industry}</span>
             </div>
             <div>
-                <a href="{tv_url}" target="_blank" style="text-decoration: none; font-size: 0.82em; color: {accent_blue}; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.4); padding: 4px 10px; border-radius: 6px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                <a href="{tv_url}" target="_blank" style="text-decoration: none; font-size: {'0.78em' if is_compact else '0.82em'}; color: {accent_blue}; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.4); padding: {'3px 8px' if is_compact else '4px 10px'}; border-radius: 6px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
                     ↗ TradingView
                 </a>
             </div>
@@ -645,6 +700,7 @@ def render_active_stock_view(active_r, df_candles, is_dark=True):
         from engine.indicators import enrich_candles
         enriched_stock = enrich_candles(stock_candles)
         fig = build_stock_candlestick_chart(enriched_stock, active_r, is_dark=is_dark)
+        fig.update_layout(height=460 if is_compact else 620)
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 # --- TABS ---
@@ -654,7 +710,7 @@ tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡�
 # TAB 1: LIVE SCANNER
 # ==========================================
 with tab1:
-    col_c1, col_c2, col_c3, col_c4, col_c5 = st.columns([1.1, 1.0, 1.2, 1.2, 0.9])
+    col_c1, col_c2, col_c3, col_c4 = st.columns([1.2, 1.0, 1.3, 0.9])
     with col_c1:
         selected_strategy = st.radio(
             "Strategy Filter",
@@ -687,14 +743,6 @@ with tab1:
             key="readiness_filter_box",
         )
     with col_c4:
-        layout_mode = st.radio(
-            "Display Mode",
-            options=["INLINE", "SPLIT"],
-            format_func=lambda x: "📱 Mobile (Inline)" if x == "INLINE" else "🖥️ Split-Screen",
-            horizontal=True,
-            key="layout_mode_box",
-        )
-    with col_c5:
         st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
         run_scan_btn = st.button("🚀 Run Scan", type="primary", use_container_width=True, help="Scan all 504 stocks across 50 DEMA and 200 EMA")
 
@@ -747,25 +795,25 @@ with tab1:
                 is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
                 status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
                 de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:0.8em;">▲ Tap to close</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:0.78em;">👉 Tap to inspect</span>'
+                click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:{font_xs};">▲ Tap to close</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:{font_xs};">👉 Tap to inspect</span>'
                 
                 card_snippet = f"""
-                <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 0px; cursor: pointer;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <div style="background-color: {card_bg}; {selected_border} border-radius: {'8px' if is_compact else '10px'}; padding: {card_pad}; margin-bottom: 0px; cursor: pointer;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: {'2px' if is_compact else '4px'};">
                         <div>
-                            <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
-                            <span style="font-size: 0.8em; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
+                            <span style="font-weight: 800; font-size: {sym_size}; color: {text_primary};">{r.symbol}</span>
+                            <span style="font-size: {font_sm}; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
                             {status_pill}
                         </div>
                         <div>
                             <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
                         </div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.84em; color: {text_secondary}; margin-top: 4px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_sm}; color: {text_secondary}; margin-top: {'2px' if is_compact else '4px'};">
                         <span>Close: <b style="color: {text_primary};">₹{r.current_price:,.1f}</b> ({dist_label})</span>
-                        <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: 0.82em;">Respect: {r.respect_score_pct:.0f}%</span>
+                        <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: {font_xs};">Respect: {r.respect_score_pct:.0f}%</span>
                     </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_xs}; color: {text_secondary}; margin-top: {'3px' if is_compact else '6px'};">
                         <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
                         <div>
                             <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
@@ -791,10 +839,8 @@ with tab1:
                     st.rerun()
 
                 if is_selected:
-                    with st.container():
-                        st.markdown(f'<div style="background-color: {bg_subcard}; border: 1.5px solid {accent_blue}; border-radius: 10px; padding: 12px; margin-top: 4px; margin-bottom: 16px;">', unsafe_allow_html=True)
-                        render_active_stock_view(r, df_all, is_dark=is_dark)
-                        st.markdown('</div>', unsafe_allow_html=True)
+                    with st.container(border=True):
+                        render_active_stock_view(r, df_all, is_dark=is_dark, is_compact=is_compact)
 
         else:
             # SPLIT-SCREEN (Desktop Side-by-Side View)
@@ -820,25 +866,25 @@ with tab1:
                     is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
                     status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
                     de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                    click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:0.8em;">● Active</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:0.78em;">👉 Click card</span>'
+                    click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:{font_xs};">● Active</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:{font_xs};">👉 Click card</span>'
 
                     card_snippet = f"""
-                    <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 0px; cursor: pointer;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                    <div style="background-color: {card_bg}; {selected_border} border-radius: {'8px' if is_compact else '10px'}; padding: {card_pad}; margin-bottom: 0px; cursor: pointer;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: {'2px' if is_compact else '4px'};">
                             <div>
-                                <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
-                                <span style="font-size: 0.8em; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
+                                <span style="font-weight: 800; font-size: {sym_size}; color: {text_primary};">{r.symbol}</span>
+                                <span style="font-size: {font_sm}; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
                                 {status_pill}
                             </div>
                             <div>
                                 <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
                             </div>
                         </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.84em; color: {text_secondary}; margin-top: 4px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_sm}; color: {text_secondary}; margin-top: {'2px' if is_compact else '4px'};">
                             <span>Close: <b style="color: {text_primary};">₹{r.current_price:,.1f}</b> ({dist_label})</span>
-                            <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: 0.82em;">Respect: {r.respect_score_pct:.0f}%</span>
+                            <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: {font_xs};">Respect: {r.respect_score_pct:.0f}%</span>
                         </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_xs}; color: {text_secondary}; margin-top: {'3px' if is_compact else '6px'};">
                             <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
                             <div>
                                 <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
@@ -862,7 +908,7 @@ with tab1:
 
             with col_terminal:
                 active_r = next((r for r in results if r.symbol == current_active), results[0])
-                render_active_stock_view(active_r, df_all, is_dark=is_dark)
+                render_active_stock_view(active_r, df_all, is_dark=is_dark, is_compact=is_compact)
 
 # ==========================================
 # TAB 2: BACKTESTING HUB
