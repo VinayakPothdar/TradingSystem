@@ -81,7 +81,7 @@ with st.sidebar:
                 st.error(f"Sync error: {e}")
 
 # --- THEME CONTROLLER & TOP COMMAND BAR ---
-col_head_left, col_head_actions, col_theme = st.columns([2.8, 1.0, 0.7])
+col_head_left, col_head_actions, col_theme = st.columns([2.6, 1.1, 0.9])
 with col_theme:
     selected_theme = st.radio(
         "Theme",
@@ -128,6 +128,68 @@ st.markdown(
         background-color: {bg_main};
         color: {text_primary};
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }}
+
+    /* GLOBAL TEXT & HEADERS */
+    .stApp,
+    .stApp p,
+    .stApp span,
+    .stApp div,
+    .stApp label,
+    h1, h2, h3, h4, h5, h6,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] span,
+    [data-testid="stMarkdownContainer"] h1,
+    [data-testid="stMarkdownContainer"] h2,
+    [data-testid="stMarkdownContainer"] h3,
+    [data-testid="stMarkdownContainer"] h4,
+    [data-testid="stMarkdownContainer"] h5,
+    [data-testid="stMarkdownContainer"] h6 {{
+        color: {text_primary} !important;
+    }}
+
+    /* CAPTIONS & SUBTITLES */
+    .stCaption,
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p,
+    [data-testid="stCaptionContainer"] span {{
+        color: {text_secondary} !important;
+    }}
+
+    /* ALL WIDGET LABELS (Above radio, inputs, dropdowns) */
+    [data-testid="stWidgetLabel"],
+    [data-testid="stWidgetLabel"] *,
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] label,
+    [data-testid="stWidgetLabel"] span {{
+        color: {text_primary} !important;
+        font-weight: 700 !important;
+        font-size: 0.9em !important;
+        opacity: 1 !important;
+    }}
+
+    /* ALL RADIO BUTTONS (Theme toggle, Strategy, Quality, Readiness, Layout) */
+    [data-testid="stRadio"],
+    [data-testid="stRadio"] *,
+    [data-testid="stRadio"] label,
+    [data-testid="stRadio"] p,
+    [data-testid="stRadio"] span,
+    [data-testid="stRadio"] div,
+    [data-baseweb="radio"],
+    [data-baseweb="radio"] * {{
+        color: {text_primary} !important;
+        fill: {text_primary} !important;
+        font-weight: 600 !important;
+        opacity: 1 !important;
+    }}
+
+    /* EXPANDER HEADERS */
+    [data-testid="stExpander"],
+    [data-testid="stExpander"] details,
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary * {{
+        color: {text_primary} !important;
+        background-color: {bg_card} !important;
     }}
     .top-header-bar {{
         display: flex;
@@ -302,8 +364,16 @@ st.markdown(
         margin: 0 !important;
     }}
 
-    /* BASE FOR ALL BUTTONS */
-    .stButton > button {{
+    /* BASE & SECONDARY BUTTONS (Default, Sync EOD) */
+    button,
+    button[data-testid="stBaseButton-secondary"],
+    [data-testid="stButton"] button,
+    .stButton button,
+    button[kind="secondary"] {{
+        background-color: {badge_bg} !important;
+        background: {badge_bg} !important;
+        border: 1px solid {border_color} !important;
+        color: {text_primary} !important;
         border-radius: 8px !important;
         font-weight: 700 !important;
         font-size: 0.88em !important;
@@ -316,17 +386,11 @@ st.markdown(
         white-space: nowrap !important;
         transition: all 0.2s ease !important;
     }}
-
-    /* SECONDARY BUTTONS (Default, Inspect, Sync) */
-    .stButton > button[data-testid="stBaseButton-secondary"],
-    .stButton > button:not([data-testid="stBaseButton-primary"]) {{
-        background-color: {badge_bg} !important;
-        background: {badge_bg} !important;
-        border: 1px solid {border_color} !important;
-        color: {text_primary} !important;
-    }}
-    .stButton > button[data-testid="stBaseButton-secondary"] *,
-    .stButton > button:not([data-testid="stBaseButton-primary"]) * {{
+    button *,
+    button[data-testid="stBaseButton-secondary"] *,
+    [data-testid="stButton"] button *,
+    .stButton button *,
+    button[kind="secondary"] * {{
         color: {text_primary} !important;
         fill: {text_primary} !important;
         font-weight: 700 !important;
@@ -334,28 +398,31 @@ st.markdown(
         opacity: 1 !important;
         visibility: visible !important;
     }}
-    .stButton > button[data-testid="stBaseButton-secondary"]:hover,
-    .stButton > button:not([data-testid="stBaseButton-primary"]):hover {{
+    button:hover,
+    button[data-testid="stBaseButton-secondary"]:hover,
+    [data-testid="stButton"] button:hover {{
         border-color: {accent_blue} !important;
         background-color: {border_color} !important;
     }}
-    .stButton > button[data-testid="stBaseButton-secondary"]:hover *,
-    .stButton > button:not([data-testid="stBaseButton-primary"]):hover * {{
+    button:hover *,
+    button[data-testid="stBaseButton-secondary"]:hover * {{
         color: {accent_blue} !important;
         fill: {accent_blue} !important;
     }}
 
     /* PRIMARY BUTTONS: Red background with crisp white text */
-    .stButton > button[data-testid="stBaseButton-primary"],
     button[data-testid="stBaseButton-primary"],
+    [data-testid="stButton"] button[data-testid="stBaseButton-primary"],
+    .stButton button[data-testid="stBaseButton-primary"],
     button[kind="primary"] {{
         background-color: #EF4444 !important;
         background: #EF4444 !important;
         border: 1px solid #DC2626 !important;
         color: #FFFFFF !important;
     }}
-    .stButton > button[data-testid="stBaseButton-primary"] *,
     button[data-testid="stBaseButton-primary"] *,
+    [data-testid="stButton"] button[data-testid="stBaseButton-primary"] *,
+    .stButton button[data-testid="stBaseButton-primary"] *,
     button[kind="primary"] * {{
         color: #FFFFFF !important;
         fill: #FFFFFF !important;
@@ -364,10 +431,44 @@ st.markdown(
         opacity: 1 !important;
         visibility: visible !important;
     }}
-    .stButton > button[data-testid="stBaseButton-primary"]:hover,
-    button[data-testid="stBaseButton-primary"]:hover {{
+    button[data-testid="stBaseButton-primary"]:hover,
+    [data-testid="stButton"] button[data-testid="stBaseButton-primary"]:hover {{
         background-color: #DC2626 !important;
         background: #DC2626 !important;
+    }}
+
+    /* CLICKABLE STOCK CARD OVERLAY (Hides button visually but keeps it clickable) */
+    div[class*="st-key-card_wrap_"] {{
+        position: relative !important;
+        cursor: pointer !important;
+        margin-bottom: 8px !important;
+    }}
+    div[class*="st-key-card_wrap_"]:hover {{
+        transform: translateY(-2px);
+        transition: transform 0.15s ease;
+    }}
+    div[class*="st-key-btn_overlay_"] {{
+        position: absolute !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        z-index: 10 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }}
+    div[class*="st-key-btn_overlay_"] button {{
+        position: absolute !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        opacity: 0 !important;
+        cursor: pointer !important;
+        border: none !important;
+        background: transparent !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }}
 
     /* SINGLE-LINE LINK BUTTONS */
@@ -630,11 +731,11 @@ with tab1:
             st.session_state["active_symbol"] = current_active
 
         if layout_mode == "INLINE":
-            # MOBILE INLINE VIEW: Chart renders directly under the inspected card
+            # MOBILE INLINE VIEW: Card itself is clickable to expand/collapse chart right below it
             act_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE")
             watch_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST")
             st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready • 👀 {watch_count} Watchlist)")
-            st.caption("Tap '🔍 Inspect' on any stock to open its chart directly below it:")
+            st.caption("Click any stock card to expand or collapse its chart directly below it:")
 
             for r in results:
                 is_selected = (r.symbol == current_active)
@@ -646,9 +747,10 @@ with tab1:
                 is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
                 status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
                 de_pct = getattr(r, "dist_from_entry_pct", 0.0)
+                click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:0.8em;">▲ Tap to close</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:0.78em;">👉 Tap to inspect</span>'
                 
                 card_snippet = f"""
-                <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;">
+                <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 0px; cursor: pointer;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                         <div>
                             <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
@@ -665,24 +767,34 @@ with tab1:
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
                         <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
-                        <span style="color: {accent_amber}; font-weight: 700;">{r.quantity} shares</span>
+                        <div>
+                            <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
+                            {click_hint}
+                        </div>
                     </div>
                 </div>
                 """
-                render_html_block(card_snippet)
                 
-                if is_selected:
-                    if st.button(f"▲ Collapse Chart ({r.symbol})", key=f"btn_close_{r.symbol}_{r.strategy_id}", use_container_width=True):
+                with st.container(key=f"card_wrap_{r.symbol}_{r.strategy_id}"):
+                    render_html_block(card_snippet)
+                    card_clicked = st.button(
+                        f"Select {r.symbol}",
+                        key=f"btn_overlay_{r.symbol}_{r.strategy_id}",
+                        use_container_width=True,
+                    )
+
+                if card_clicked:
+                    if is_selected:
                         st.session_state["active_symbol"] = None
-                        st.rerun()
+                    else:
+                        st.session_state["active_symbol"] = r.symbol
+                    st.rerun()
+
+                if is_selected:
                     with st.container():
-                        st.markdown(f'<div style="background-color: {bg_subcard}; border: 1.5px solid {accent_blue}; border-radius: 10px; padding: 12px; margin-bottom: 16px;">', unsafe_allow_html=True)
+                        st.markdown(f'<div style="background-color: {bg_subcard}; border: 1.5px solid {accent_blue}; border-radius: 10px; padding: 12px; margin-top: 4px; margin-bottom: 16px;">', unsafe_allow_html=True)
                         render_active_stock_view(r, df_all, is_dark=is_dark)
                         st.markdown('</div>', unsafe_allow_html=True)
-                else:
-                    if st.button(f"🔍 Inspect {r.symbol}", key=f"btn_sel_{r.symbol}_{r.strategy_id}", use_container_width=True):
-                        st.session_state["active_symbol"] = r.symbol
-                        st.rerun()
 
         else:
             # SPLIT-SCREEN (Desktop Side-by-Side View)
@@ -708,9 +820,10 @@ with tab1:
                     is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
                     status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
                     de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                    
+                    click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:0.8em;">● Active</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:0.78em;">👉 Click card</span>'
+
                     card_snippet = f"""
-                    <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;">
+                    <div style="background-color: {card_bg}; {selected_border} border-radius: 10px; padding: 12px 14px; margin-bottom: 0px; cursor: pointer;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                             <div>
                                 <span style="font-weight: 800; font-size: 1.15em; color: {text_primary};">{r.symbol}</span>
@@ -727,12 +840,23 @@ with tab1:
                         </div>
                         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82em; color: {text_secondary}; margin-top: 6px;">
                             <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
-                            <span style="color: {accent_amber}; font-weight: 700;">{r.quantity} shares</span>
+                            <div>
+                                <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
+                                {click_hint}
+                            </div>
                         </div>
                     </div>
                     """
-                    render_html_block(card_snippet)
-                    if st.button(f"🔍 Inspect {r.symbol}", key=f"btn_split_{r.symbol}_{r.strategy_id}", use_container_width=True):
+                    
+                    with st.container(key=f"card_wrap_{r.symbol}_{r.strategy_id}"):
+                        render_html_block(card_snippet)
+                        card_clicked = st.button(
+                            f"Select {r.symbol}",
+                            key=f"btn_overlay_{r.symbol}_{r.strategy_id}",
+                            use_container_width=True,
+                        )
+
+                    if card_clicked:
                         st.session_state["active_symbol"] = r.symbol
                         st.rerun()
 
