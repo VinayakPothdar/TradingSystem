@@ -177,8 +177,8 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("### 📥 Live Data Feeds")
-    if st.button("📥 Fetch Latest EOD Candles", use_container_width=True, help="Downloads missing daily candles from Yahoo Finance across all 504 Nifty 500 stocks"):
-        with st.spinner("Syncing latest daily candles from Yahoo Finance across Nifty 500..."):
+    if st.button("📥 Fetch Latest EOD Candles", use_container_width=True, help="Downloads fresh daily candles from Yahoo Finance across all 504 Nifty 500 stocks + all 20+ sector & benchmark indices"):
+        with st.spinner("Syncing latest daily candles across all 504 stocks and 20+ sector indices..."):
             try:
                 synced_df = sync_fresh_candles_to_parquet(lookback_days=35)
                 st.cache_data.clear()
@@ -208,10 +208,10 @@ with col_brand:
             unsafe_allow_html=True,
         )
     with col_sync:
-        sync_eod_btn = st.button("📥 Sync", key="sync_btn_mini", help="Fetch latest daily candles from Yahoo Finance across all 504 stocks")
+        sync_eod_btn = st.button("📥 Sync", key="sync_btn_mini", help="Fetch latest daily candles from Yahoo Finance across all 504 stocks + 20+ sector indices")
 
 if sync_eod_btn:
-    with st.spinner("Fetching latest EOD candles from Yahoo Finance across all 504 stocks..."):
+    with st.spinner("Fetching latest EOD candles across all 504 stocks and 20+ sector indices..."):
         try:
             df_all = sync_fresh_candles_to_parquet(lookback_days=35)
             st.cache_data.clear()
