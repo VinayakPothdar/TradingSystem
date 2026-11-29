@@ -637,16 +637,16 @@ st.markdown(
         overflow-x: auto !important;
         overflow-y: hidden !important;
         -webkit-overflow-scrolling: touch !important;
-        gap: 8px !important;
-        padding-bottom: 6px !important;
-        margin-bottom: 6px !important;
+        gap: 6px !important;
+        padding-bottom: 4px !important;
+        margin-bottom: 4px !important;
         width: 100% !important;
     }}
     div[class*="st-key-mobile_scroll_row"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {{
-        flex: 0 0 135px !important;
-        min-width: 135px !important;
-        max-width: 135px !important;
-        width: 135px !important;
+        flex: 0 0 98px !important;
+        min-width: 98px !important;
+        max-width: 98px !important;
+        width: 98px !important;
     }}
     div[class*="st-key-m_card_wrap_"] {{
         position: relative !important;
@@ -978,22 +978,15 @@ if "Live Scanner" in nav_page:
                     for i, r in enumerate(results):
                         with m_cols[i]:
                             is_selected = (r.symbol == current_active)
-                            selected_style = f"background-color: rgba(56, 189, 248, 0.18); border: 2px solid {accent_blue};" if is_selected else f"background-color: {bg_card}; border: 1px solid {border_color};"
-                            de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                            dist_color = accent_green if de_pct >= -1.0 else (accent_amber if de_pct >= -2.5 else accent_rose)
-                            is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
-                            status_pill = f'<span style="color:#10B981; font-weight:800; font-size:0.7em;">● Ready</span>' if is_act else f'<span style="color:#F59E0B; font-weight:700; font-size:0.7em;">● Base</span>'
-                            
+                            selected_style = f"background-color: rgba(56, 189, 248, 0.18); border: 1.5px solid {accent_blue};" if is_selected else f"background-color: {bg_card}; border: 1px solid {border_color};"
+                            short_sector = r.sector_name.replace("Nifty ", "").replace("Financial Services", "Finance").replace("Oil & Gas", "Energy").replace("Consumer Durables", "Durables")
+                            if not short_sector:
+                                short_sector = r.industry[:10]
+
                             mini_card = f"""
-                            <div style="{selected_style} border-radius: 8px; padding: 6px 8px; cursor: pointer; text-align: left; height: 50px; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box;">
-                                <div style="display: flex; justify-content: space-between; align-items: baseline;">
-                                    <span style="font-weight: 800; font-size: 0.88em; color: {text_primary};">{i+1}. {r.symbol}</span>
-                                    <span style="font-weight: 700; font-size: 0.72em; color: {dist_color};">{de_pct:+.1f}%</span>
-                                </div>
-                                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.7em; color: {text_secondary};">
-                                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65px;">{r.industry[:10]}</span>
-                                    {status_pill}
-                                </div>
+                            <div style="{selected_style} border-radius: 6px; padding: 4px 6px; cursor: pointer; text-align: center; height: 44px; display: flex; flex-direction: column; justify-content: center; box-sizing: border-box;">
+                                <div style="font-weight: 800; font-size: 0.82em; color: {text_primary}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{i+1}. {r.symbol}</div>
+                                <div style="font-size: 0.70em; font-weight: 600; color: {text_secondary}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;">{short_sector}</div>
                             </div>
                             """
                             with st.container(key=f"m_card_wrap_{r.symbol}_{r.strategy_id}"):
