@@ -534,17 +534,22 @@ st.markdown(
         background: #DC2626 !important;
     }}
 
-    /* CLICKABLE STOCK CARD OVERLAY (Hides button visually but keeps it clickable) */
-    div[class*="st-key-card_wrap_"] {{
+    /* CLICKABLE STOCK CARD & TRADER TABLE ROW OVERLAY */
+    div[class*="st-key-card_wrap_"],
+    div[class*="st-key-row_wrap_"],
+    div[class*="st-key-m_card_wrap_"] {{
         position: relative !important;
         cursor: pointer !important;
-        margin-bottom: {card_margin} !important;
+        margin-bottom: 2px !important;
     }}
-    div[class*="st-key-card_wrap_"]:hover {{
-        transform: translateY(-2px);
-        transition: transform 0.15s ease;
+    div[class*="st-key-card_wrap_"]:hover,
+    div[class*="st-key-row_wrap_"]:hover,
+    div[class*="st-key-m_card_wrap_"]:hover {{
+        transform: translateY(-1px);
+        transition: transform 0.12s ease;
     }}
-    div[class*="st-key-btn_overlay_"] {{
+    div[class*="st-key-btn_overlay_"],
+    div[class*="st-key-m_btn_"] {{
         position: absolute !important;
         top: 0 !important;
         left: 0 !important;
@@ -554,7 +559,8 @@ st.markdown(
         margin: 0 !important;
         padding: 0 !important;
     }}
-    div[class*="st-key-btn_overlay_"] button {{
+    div[class*="st-key-btn_overlay_"] button,
+    div[class*="st-key-m_btn_"] button {{
         position: absolute !important;
         top: 0 !important;
         left: 0 !important;
@@ -703,6 +709,49 @@ def render_active_stock_view(active_r, df_candles, is_dark=True, is_compact=Fals
         fig.update_layout(height=460 if is_compact else 620)
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
+    # 4 Execution KPI Cards (Color-Coded like Template 4)
+    de_pct = getattr(active_r, "dist_from_entry_pct", 0.0)
+    tgt_r = getattr(active_r, "target_price", active_r.entry_price * 1.1)
+    be_r = getattr(active_r, "breakeven_trigger_price", active_r.entry_price * 1.05)
+
+    kpi_html = f"""
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; margin-bottom: 8px;">
+        <div style="background-color: {bg_card}; border: 1.5px solid {accent_green}; border-radius: 8px; padding: {'8px 10px' if is_compact else '10px 14px'};">
+            <div style="font-size: 0.72em; font-weight: 800; color: {accent_green}; text-transform: uppercase; letter-spacing: 0.5px;">Trigger (Buy Above)</div>
+            <div style="font-size: {'1.15em' if is_compact else '1.3em'}; font-weight: 900; color: {text_primary}; margin-top: 2px;">₹{active_r.entry_price:,.2f}</div>
+            <div style="font-size: 0.72em; color: {text_secondary};">({de_pct:+.1f}% from close)</div>
+        </div>
+        <div style="background-color: {bg_card}; border: 1.5px solid {accent_rose}; border-radius: 8px; padding: {'8px 10px' if is_compact else '10px 14px'};">
+            <div style="font-size: 0.72em; font-weight: 800; color: {accent_rose}; text-transform: uppercase; letter-spacing: 0.5px;">Stop Loss</div>
+            <div style="font-size: {'1.15em' if is_compact else '1.3em'}; font-weight: 900; color: {accent_rose}; margin-top: 2px;">₹{active_r.stop_loss_price:,.2f}</div>
+            <div style="font-size: 0.72em; color: {text_secondary};">(-{active_r.risk_pct:.1f}% risk)</div>
+        </div>
+        <div style="background-color: {bg_card}; border: 1.5px solid {accent_blue}; border-radius: 8px; padding: {'8px 10px' if is_compact else '10px 14px'};">
+            <div style="font-size: 0.72em; font-weight: 800; color: {accent_blue}; text-transform: uppercase; letter-spacing: 0.5px;">Target (+2.0R)</div>
+            <div style="font-size: {'1.15em' if is_compact else '1.3em'}; font-weight: 900; color: {accent_blue}; margin-top: 2px;">₹{tgt_r:,.2f}</div>
+            <div style="font-size: 0.72em; color: {text_secondary};">BE: ₹{be_r:,.1f} (+1.5R)</div>
+        </div>
+        <div style="background-color: {bg_card}; border: 1.5px solid {accent_amber}; border-radius: 8px; padding: {'8px 10px' if is_compact else '10px 14px'};">
+            <div style="font-size: 0.72em; font-weight: 800; color: {accent_amber}; text-transform: uppercase; letter-spacing: 0.5px;">1R Position Sizing</div>
+            <div style="font-size: {'1.15em' if is_compact else '1.3em'}; font-weight: 900; color: {accent_amber}; margin-top: 2px;">{active_r.quantity} Shares</div>
+            <div style="font-size: 0.72em; color: {text_secondary};">₹{active_r.actual_risk_amount:,.0f} Max Risk</div>
+        </div>
+    </div>
+    """
+    render_html_block(kpi_html)
+
+    # Dhan / Zerodha GTT Copy Helper
+    with st.expander("📋 View GTT Order Values (Dhan / Zerodha)"):
+        st.code(
+            f"Symbol: {active_r.symbol} (NSE)\n"
+            f"Trigger Price: {active_r.entry_price:.2f}\n"
+            f"Limit Price: {active_r.entry_price + max(0.5, active_r.current_price * 0.002):.2f}\n"
+            f"Stop-Loss: {active_r.stop_loss_price:.2f}\n"
+            f"Target (+2R): {tgt_r:.2f}\n"
+            f"Quantity: {active_r.quantity} shares",
+            language="yaml",
+        )
+
 # --- TABS ---
 tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡️ All Sectors Detail"])
 
@@ -710,15 +759,12 @@ tab1, tab2, tab3 = st.tabs(["🔍 Live Scanner", "📈 Backtesting Hub", "🛡�
 # TAB 1: LIVE SCANNER
 # ==========================================
 with tab1:
-    col_c1, col_c2, col_c3, col_c4 = st.columns([1.2, 1.0, 1.3, 0.9])
+    col_c1, col_c2, col_c3, col_c4, col_c5 = st.columns([1.1, 0.9, 1.1, 0.9, 0.8])
     with col_c1:
         selected_strategy = st.radio(
             "Strategy Filter",
             options=["50_EMA", "200_EMA"],
-            format_func=lambda x: {
-                "50_EMA": "🔥 50 EMA",
-                "200_EMA": "🛡️ 200 EMA",
-            }[x],
+            format_func=lambda x: "🔥 50 EMA" if x == "50_EMA" else "🛡️ 200 EMA",
             horizontal=True,
             key="strat_filter_box",
         )
@@ -743,6 +789,9 @@ with tab1:
             key="readiness_filter_box",
         )
     with col_c4:
+        st.markdown("<div style='height: 4px;'></div>", unsafe_allow_html=True)
+        top1_sector_toggle = st.toggle("🎯 Top 1/Sector", value=False, help="Filter to only the single highest-conviction setup per sector for maximum diversification")
+    with col_c5:
         st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
         run_scan_btn = st.button("🚀 Run Scan", type="primary", use_container_width=True, help="Scan all 504 stocks across 50 EMA and 200 EMA")
 
@@ -768,6 +817,15 @@ with tab1:
     elif readiness_filter == "WATCHLIST":
         results = [r for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST"]
 
+    if top1_sector_toggle:
+        seen_sectors = set()
+        filtered_top1 = []
+        for r in results:
+            if r.sector_name not in seen_sectors:
+                seen_sectors.add(r.sector_name)
+                filtered_top1.append(r)
+        results = filtered_top1
+
     if not results:
         st.info("No stocks currently match the setup criteria. Market may be extended or in consolidation.")
     else:
@@ -777,135 +835,105 @@ with tab1:
                 unique_symbols.append(r.symbol)
 
         current_active = st.session_state.get("active_symbol")
-        if "active_symbol" not in st.session_state and unique_symbols:
+        if not current_active or current_active not in unique_symbols:
             current_active = unique_symbols[0]
             st.session_state["active_symbol"] = current_active
 
         if layout_mode == "INLINE":
-            # MOBILE INLINE VIEW: Card itself is clickable to expand/collapse chart right below it
+            # MOBILE INLINE VIEW — Template 2 Inspired
             act_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE")
             watch_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST")
-            st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready • 👀 {watch_count} Watchlist)")
-            st.caption("Click any stock card to expand or collapse its chart directly below it:")
+            st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready)")
 
-            for r in results:
-                is_selected = (r.symbol == current_active)
-                selected_border = f"border: 2px solid {accent_blue}; box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);" if is_selected else f"border: 1px solid {border_color};"
-                card_bg = bg_subcard if is_selected else bg_card
-                
-                short_grade = "🟢 A+ Confirmed" if r.grade == "A+" else "🟡 Grade A"
-                dist_label = f"{r.dist_from_ma_pct:+.1f}% vs {r.strategy_name[:7]}"
-                is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
-                status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
-                de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:{font_xs};">▲ Tap to close</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:{font_xs};">👉 Tap to inspect</span>'
-                
-                card_snippet = f"""
-                <div style="background-color: {card_bg}; {selected_border} border-radius: {'8px' if is_compact else '10px'}; padding: {card_pad}; margin-bottom: 0px; cursor: pointer;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: {'2px' if is_compact else '4px'};">
-                        <div>
-                            <span style="font-weight: 800; font-size: {sym_size}; color: {text_primary};">{r.symbol}</span>
-                            <span style="font-size: {font_sm}; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
-                            {status_pill}
-                        </div>
-                        <div>
-                            <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
-                        </div>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_sm}; color: {text_secondary}; margin-top: {'2px' if is_compact else '4px'};">
-                        <span>Close: <b style="color: {text_primary};">₹{r.current_price:,.1f}</b> ({dist_label})</span>
-                        <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: {font_xs};">Respect: {r.respect_score_pct:.0f}%</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_xs}; color: {text_secondary}; margin-top: {'3px' if is_compact else '6px'};">
-                        <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
-                        <div>
-                            <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
-                            {click_hint}
-                        </div>
-                    </div>
-                </div>
-                """
-                
-                with st.container(key=f"card_wrap_{r.symbol}_{r.strategy_id}"):
-                    render_html_block(card_snippet)
-                    card_clicked = st.button(
-                        f"Select {r.symbol}",
-                        key=f"btn_overlay_{r.symbol}_{r.strategy_id}",
-                        use_container_width=True,
-                    )
-
-                if card_clicked:
-                    if is_selected:
-                        st.session_state["active_symbol"] = None
-                    else:
-                        st.session_state["active_symbol"] = r.symbol
-                    st.rerun()
-
-                if is_selected:
-                    with st.container(border=True):
-                        render_active_stock_view(r, df_all, is_dark=is_dark, is_compact=is_compact)
-
-        else:
-            # SPLIT-SCREEN (Desktop Side-by-Side View)
-            if not current_active or current_active not in unique_symbols:
-                current_active = unique_symbols[0]
-                st.session_state["active_symbol"] = current_active
-
-            col_list, col_terminal = st.columns([1.15, 1.85], gap="large")
-
-            with col_list:
-                act_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE")
-                watch_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST")
-                st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready • 👀 {watch_count} Watchlist)")
-                st.caption("Click any stock card to inspect chart and trade plan:")
-
-                for r in results:
+            # Horizontal Card Carousel
+            num_cards = min(len(results), 4)
+            carousel_cols = st.columns(num_cards if num_cards > 0 else 1)
+            for i, r in enumerate(results[:num_cards]):
+                with carousel_cols[i]:
                     is_selected = (r.symbol == current_active)
-                    selected_border = f"border: 2px solid {accent_blue}; box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);" if is_selected else f"border: 1px solid {border_color};"
-                    card_bg = bg_subcard if is_selected else bg_card
-                    
-                    short_grade = "🟢 A+ Confirmed" if r.grade == "A+" else "🟡 Grade A"
-                    dist_label = f"{r.dist_from_ma_pct:+.1f}% vs {r.strategy_name[:7]}"
-                    is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
-                    status_pill = '<span style="color:#34D399; font-weight:700; font-size:0.8em; margin-left:6px;">● Ready</span>' if is_act else '<span style="color:#FBBF24; font-weight:700; font-size:0.8em; margin-left:6px;">● Forming Base</span>'
+                    selected_style = f"background-color: rgba(56, 189, 248, 0.15); border: 2px solid {accent_blue};" if is_selected else f"background-color: {bg_card}; border: 1px solid {border_color};"
                     de_pct = getattr(r, "dist_from_entry_pct", 0.0)
-                    click_hint = f'<span style="color:{accent_blue}; font-weight:700; font-size:{font_xs};">● Active</span>' if is_selected else f'<span style="color:{text_secondary}; font-size:{font_xs};">👉 Click card</span>'
-
-                    card_snippet = f"""
-                    <div style="background-color: {card_bg}; {selected_border} border-radius: {'8px' if is_compact else '10px'}; padding: {card_pad}; margin-bottom: 0px; cursor: pointer;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: {'2px' if is_compact else '4px'};">
-                            <div>
-                                <span style="font-weight: 800; font-size: {sym_size}; color: {text_primary};">{r.symbol}</span>
-                                <span style="font-size: {font_sm}; color: {accent_blue}; font-weight: 600; margin-left: 6px;">● {r.industry}</span>
-                                {status_pill}
-                            </div>
-                            <div>
-                                <span class="{'grade-badge-aplus' if r.grade == 'A+' else 'grade-badge-a'}">{short_grade}</span>
-                            </div>
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_sm}; color: {text_secondary}; margin-top: {'2px' if is_compact else '4px'};">
-                            <span>Close: <b style="color: {text_primary};">₹{r.current_price:,.1f}</b> ({dist_label})</span>
-                            <span style="background-color: {badge_bg}; border: 1px solid {badge_border}; padding: 2px 8px; border-radius: 12px; font-weight: 600; color: {text_primary}; font-size: {font_xs};">Respect: {r.respect_score_pct:.0f}%</span>
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: {font_xs}; color: {text_secondary}; margin-top: {'3px' if is_compact else '6px'};">
-                            <span>Buy: <b style="color: {accent_green};">₹{r.entry_price:,.1f}</b> ({de_pct:+.1f}%) • SL: <b style="color: {accent_rose};">₹{r.stop_loss_price:,.1f}</b></span>
-                            <div>
-                                <span style="color: {accent_amber}; font-weight: 700; margin-right: 8px;">{r.quantity} shares</span>
-                                {click_hint}
-                            </div>
+                    dist_color = accent_green if de_pct >= -1.0 else (accent_amber if de_pct >= -2.5 else accent_rose)
+                    is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
+                    status_pill = f'<span style="color:#10B981; font-weight:800; font-size:0.7em;">● Ready</span>' if is_act else f'<span style="color:#F59E0B; font-weight:700; font-size:0.7em;">● Base</span>'
+                    
+                    mini_card = f"""
+                    <div style="{selected_style} border-radius: 8px; padding: 6px 8px; cursor: pointer; text-align: center; margin-bottom: 4px;">
+                        <div style="font-weight: 800; font-size: 0.92em; color: {text_primary};">{i+1}. {r.symbol}</div>
+                        <div style="font-size: 0.72em; color: {text_secondary};">{r.industry[:10]}</div>
+                        <div style="display: flex; justify-content: center; gap: 4px; align-items: center; margin-top: 2px;">
+                            {status_pill}
+                            <span style="font-weight: 700; font-size: 0.75em; color: {dist_color};">{de_pct:+.1f}%</span>
                         </div>
                     </div>
                     """
+                    with st.container(key=f"m_card_wrap_{r.symbol}_{r.strategy_id}"):
+                        render_html_block(mini_card)
+                        btn_clicked = st.button(
+                            f"Pick {r.symbol}",
+                            key=f"m_btn_{r.symbol}_{r.strategy_id}",
+                            use_container_width=True,
+                        )
+                    if btn_clicked:
+                        st.session_state["active_symbol"] = r.symbol
+                        st.rerun()
+
+            # Active Stock View directly below
+            active_r = next((r for r in results if r.symbol == current_active), results[0])
+            with st.container(border=True):
+                render_active_stock_view(active_r, df_all, is_dark=is_dark, is_compact=is_compact)
+
+        else:
+            # SPLIT-SCREEN (Desktop View — Template 4 Inspired Dense Table + Terminal)
+            col_table, col_terminal = st.columns([1.12, 1.88], gap="medium")
+
+            with col_table:
+                act_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE")
+                watch_count = sum(1 for r in results if getattr(r, "setup_status", "ACTIONABLE") == "WATCHLIST")
+                st.markdown(f"#### 📋 Setups ({len(results)} Found • 🔥 {act_count} Ready)")
+
+                # Table Header (Template 4)
+                table_header = f"""
+                <div style="background-color: {badge_bg}; border: 1px solid {border_color}; border-radius: 6px; padding: 6px 10px; display: flex; align-items: center; justify-content: space-between; font-size: 0.74em; font-weight: 800; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
+                    <div style="width: 26%;">Ticker</div>
+                    <div style="width: 25%;">Sector</div>
+                    <div style="width: 22%;">Stage</div>
+                    <div style="width: 13%; text-align: right;">ATR %</div>
+                    <div style="width: 14%; text-align: right;">Dist</div>
+                </div>
+                """
+                render_html_block(table_header)
+
+                for r in results:
+                    is_selected = (r.symbol == current_active)
+                    selected_style = f"background-color: rgba(56, 189, 248, 0.15) !important; border: 1.5px solid {accent_blue} !important;" if is_selected else f"background-color: {bg_card} !important; border: 1px solid {border_color} !important;"
                     
-                    with st.container(key=f"card_wrap_{r.symbol}_{r.strategy_id}"):
-                        render_html_block(card_snippet)
-                        card_clicked = st.button(
+                    is_act = getattr(r, "setup_status", "ACTIONABLE") == "ACTIONABLE"
+                    status_pill = f'<span style="color:#10B981; font-weight:800; font-size:0.75em;">● Ready</span>' if is_act else f'<span style="color:#F59E0B; font-weight:700; font-size:0.75em;">● Base</span>'
+                    de_pct = getattr(r, "dist_from_entry_pct", 0.0)
+                    dist_color = accent_green if de_pct >= -1.0 else (accent_amber if de_pct >= -2.5 else accent_rose)
+                    atr_pct_val = getattr(r, "atr_pct", 0.0)
+                    short_sector = r.sector_name.replace("Nifty ", "").replace("Financial Services", "Finance")
+
+                    row_snippet = f"""
+                    <div style="{selected_style} border-radius: 6px; padding: {'5px 8px' if is_compact else '7px 10px'}; display: flex; align-items: center; justify-content: space-between; font-size: {'0.82em' if is_compact else '0.86em'}; cursor: pointer; margin-bottom: 2px;">
+                        <div style="width: 26%; font-weight: 800; color: {text_primary};">{r.symbol}</div>
+                        <div style="width: 25%; color: {text_secondary}; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{short_sector}</div>
+                        <div style="width: 22%;">{status_pill}</div>
+                        <div style="width: 13%; color: {text_secondary}; text-align: right; font-size: 0.85em;">{atr_pct_val:.1f}%</div>
+                        <div style="width: 14%; font-weight: 800; color: {dist_color}; text-align: right;">{de_pct:+.1f}%</div>
+                    </div>
+                    """
+
+                    with st.container(key=f"row_wrap_{r.symbol}_{r.strategy_id}"):
+                        render_html_block(row_snippet)
+                        row_clicked = st.button(
                             f"Select {r.symbol}",
                             key=f"btn_overlay_{r.symbol}_{r.strategy_id}",
                             use_container_width=True,
                         )
 
-                    if card_clicked:
+                    if row_clicked:
                         st.session_state["active_symbol"] = r.symbol
                         st.rerun()
 
