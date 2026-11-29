@@ -208,11 +208,11 @@ def get_stock_sector_info(
                 break
 
     if regime:
-        if regime.is_above_50_dema:
-            label = f"🟢 Above 50 DEMA ({regime.pct_from_50_dema:+.1f}%)"
+        if regime.is_above_50_ema:
+            label = f"🟢 Above 50 EMA ({regime.pct_from_50_ema:+.1f}%)"
             is_bullish = True
         elif regime.is_above_200_ema:
-            label = f"🟡 Below 50 DEMA, Above 200 EMA ({regime.pct_from_200_ema:+.1f}%)"
+            label = f"🟡 Below 50 EMA, Above 200 EMA ({regime.pct_from_200_ema:+.1f}%)"
             is_bullish = False
         else:
             label = f"🔴 Below 200 EMA ({regime.pct_from_200_ema:+.1f}%)"

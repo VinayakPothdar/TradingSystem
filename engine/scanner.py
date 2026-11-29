@@ -43,7 +43,7 @@ class ScanResult:
     strategy_name: str
     industry: str                # e.g. "Metals & Mining"
     sector_name: str             # e.g. "Nifty Metal"
-    sector_status_label: str     # e.g. "🟢 Above 50 DEMA (+3.8%)"
+    sector_status_label: str     # e.g. "🟢 Above 50 EMA (+3.8%)"
     is_sector_bullish: bool
     grade: str                   # 'A+' (Confirmed Higher-Low) or 'A' (First-Touch Base)
     setup_type: str              # 'Confirmed Higher-Low Pivot' or 'First-Touch Base'
