@@ -162,7 +162,7 @@ with st.sidebar:
     st.markdown(f"<div style='font-size: 0.74em; font-weight: 800; color: {text_secondary}; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px;'>NAVIGATION MENU</div>", unsafe_allow_html=True)
     nav_page = st.radio(
         "Terminal Navigation",
-        options=["🔍 Live Scanner", "📈 Backtesting Hub", "🛡️ All Sectors Detail"],
+        options=["🔍 Live Scanner", "📈 Backtesting Hub", "🛡️ All Sectors Detail", "📖 Trading Runbook"],
         index=0,
         key="main_terminal_nav",
         label_visibility="collapsed",
@@ -1231,3 +1231,190 @@ elif "All Sectors Detail" in nav_page:
                     </div>
                     """
                 )
+
+elif "Runbook" in nav_page:
+    # ==========================================
+    # VIEW 4: TRADING RUNBOOK & PLAYBOOK (BOX MODEL)
+    # ==========================================
+    card_p = "10px 12px" if is_compact else "14px 18px"
+    title_sz = "1.15em" if is_compact else "1.35em"
+    sub_sz = "0.78em" if is_compact else "0.84em"
+    body_sz = "0.82em" if is_compact else "0.88em"
+
+    with st.container(border=True, key="runbook_header_box"):
+        render_html_block(
+            f"""
+            <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;">
+                <div>
+                    <div style="font-size: {title_sz}; font-weight: 900; color: {text_primary};">📖 AVP Trading Runbook & Execution Playbook</div>
+                    <div style="font-size: {sub_sz}; color: {text_secondary}; margin-top: 2px;">Systematic Rules, Empirical Journal Findings & Daily Execution SOP • Built for 30-Trade Block Discipline</div>
+                </div>
+                <span class="sector-pill pill-blue">Live SOP • v{APP_VERSION}</span>
+            </div>
+            """
+        )
+
+    # SECTION 1: PRE-TRADE GATEKEEPER & POSITION SIZING
+    with st.container(border=True, key="runbook_gatekeeper_box"):
+        render_html_block(
+            f"""
+            <div style="border-bottom: 1px solid {border_color}; padding-bottom: 6px; margin-bottom: 10px;">
+                <span style="font-weight: 800; font-size: {'0.98em' if is_compact else '1.08em'}; color: {text_primary};">1. Market Regime & Dynamic Risk Scaling (Before Placing Any Order)</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-left: 4px solid {accent_green}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_green}; font-size: {body_sz}; margin-bottom: 4px;">🟢 Gatekeeper Regime Check</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        • <b style="color:{text_primary};">PASS (8–10):</b> Indices cleanly above 50 EMA. Deploy full planned 1R.<br/>
+                        • <b style="color:{text_primary};">CAUTION (5–7):</b> Market near MAs. Favor <b style="color:{accent_green};">Grade A+ Confirmed Higher-Low</b> setups only.<br/>
+                        • <b style="color:{text_primary};">BLOCK (0–4):</b> Below 200 EMA. Pause new breakouts.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-left: 4px solid {accent_amber}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_amber}; font-size: {body_sz}; margin-bottom: 4px;">⚖️ Extended-Market 50% Risk Rule</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        • When Nifty moves rapidly (e.g. +10–15% in ~10 days) and sectors are stretched above 50 EMA, <b style="color:{text_primary};">cut 1R to 50%</b>.<br/>
+                        • Log the actual budgeted risk in <code style="color:{accent_blue};">Planned 1R</code> (e.g., ₹2,000 → ₹1,000) so R-Multiples stay exact.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-left: 4px solid {accent_blue}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_blue}; font-size: {body_sz}; margin-bottom: 4px;">🧭 Sector Tailwind Filter</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        • Prioritize stocks whose parent sector index is <b style="color:{accent_green};">Above 50 EMA</b> in Sector Radar.<br/>
+                        • Avoid buying weak sectors lagging below 200 EMA even if an individual chart looks tight.
+                    </div>
+                </div>
+            </div>
+            """
+        )
+
+    # SECTION 2: STRATEGY PLAYBOOK (200 EMA vs 50 EMA vs MARUBOZU BENCHMARK)
+    with st.container(border=True, key="runbook_strategies_box"):
+        render_html_block(
+            f"""
+            <div style="border-bottom: 1px solid {border_color}; padding-bottom: 6px; margin-bottom: 10px;">
+                <span style="font-weight: 800; font-size: {'0.98em' if is_compact else '1.08em'}; color: {text_primary};">2. Strategy Definitions & Setup Criteria</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px;">
+                <div style="background-color: {bg_subcard}; border: 1.5px solid {accent_blue}; border-radius: 8px; padding: {card_p};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <span style="font-weight: 900; color: {text_primary}; font-size: {'0.95em' if is_compact else '1.02em'};">🛡️ 200 EMA Pullback</span>
+                        <span class="sector-pill pill-blue" style="margin:0;">Core • 1R = ₹2,000*</span>
+                    </div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        • <b style="color:{text_primary};">Leader Filter:</b> True 52W/ATH active within last 180 bars.<br/>
+                        • <b style="color:{text_primary};">Pullback Zone:</b> Tests within <b>±2.0%</b> of rising 200 EMA.<br/>
+                        • <b style="color:{text_primary};">VCP Base:</b> Tight 4–12 bar base (range <b>≤ 7%</b>).<br/>
+                        • <b style="color:{text_primary};">Grade A+:</b> Higher-Low pivot after <b>≥ 4%</b> initial bounce.<br/>
+                        • <b style="color:{text_primary};">Block 2 Live Edge:</b> 50.0% win rate on intended entries; ~4.0d avg loss cut.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1.5px solid {accent_amber}; border-radius: 8px; padding: {card_p};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <span style="font-weight: 900; color: {text_primary}; font-size: {'0.95em' if is_compact else '1.02em'};">🔥 50 EMA Pullback</span>
+                        <span class="sector-pill pill-blue" style="margin:0;">Trial • 1R = ₹1,000</span>
+                    </div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        • <b style="color:{text_primary};">Leader Filter:</b> Active ATH momentum within 180 bars.<br/>
+                        • <b style="color:{text_primary};">Pullback Zone:</b> Tighter <b>±1.5%</b> kiss of 50 EMA.<br/>
+                        • <b style="color:{text_primary};">VCP Base:</b> Fast 3–8 bar base (range <b>≤ 7%</b>).<br/>
+                        • <b style="color:{text_primary};">Grade A+:</b> Higher-Low pivot after <b>≥ 3%</b> reaction bounce.<br/>
+                        • <b style="color:{text_primary};">Trial Rule:</b> Keep at ₹1k risk & enter only after 10:15 AM until 30-trade sample proves positive expectancy.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1.5px solid {accent_green}; border-radius: 8px; padding: {card_p};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <span style="font-weight: 900; color: {text_primary}; font-size: {'0.95em' if is_compact else '1.02em'};">⚡ 200 EMA + Marubozu</span>
+                        <span class="sector-pill pill-green" style="margin:0;">1.67 PF Backtest</span>
+                    </div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        • <b style="color:{text_primary};">Setup:</b> 200 EMA support test → Higher Low pivot (T2 &gt; T1).<br/>
+                        • <b style="color:{text_primary};">Signal Candle:</b> Bullish bar (≥0.5× ATR) with <b>wick ≤ 5%–10%</b>.<br/>
+                        • <b style="color:{text_primary};">Execution:</b> Buy above Signal High (+₹0.05) within 3 bars.<br/>
+                        • <b style="color:{text_primary};">Risk/Reward:</b> SL = <b>1.0 ATR</b> | Target = <b>2.0 ATR</b> (1:2 fixed).<br/>
+                        • <b style="color:{text_primary};">8.5Y Empirical Stat:</b> ≤5% wick → 45.7% WR (1.67 PF); ≤10% wick → 39.9% WR (+104.9R).
+                    </div>
+                </div>
+            </div>
+            """
+        )
+
+    # SECTION 3: EMPIRICAL RULES FROM JOURNAL AUTOPSY (NON-NEGOTIABLE GUARDRAILS)
+    with st.container(border=True, key="runbook_rules_box"):
+        render_html_block(
+            f"""
+            <div style="border-bottom: 1px solid {border_color}; padding-bottom: 6px; margin-bottom: 10px;">
+                <span style="font-weight: 800; font-size: {'0.98em' if is_compact else '1.08em'}; color: {text_primary};">3. Non-Negotiable Execution Guardrails (Learned from MasterJournal Autopsy)</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px;">
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-top: 3px solid {accent_rose}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_rose}; font-size: {body_sz}; margin-bottom: 4px;">⏰ Rule #1: Wait Until 10:00–10:15 AM</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        Block 2 journal audit showed a stark split:<br/>
+                        • <b style="color:{accent_rose};">Before 10:00 AM (09:19–09:59):</b> 0W / 7L (<b>0.0% WR</b>, -₹9,948).<br/>
+                        • <b style="color:{accent_green};">After 10:00 AM (10:23–15:02):</b> 7W / 5L (<b>58.3% WR</b>, +₹2,300+ realized + runners).<br/>
+                        <i>Let opening noise settle before firing GTT/limit entries.</i>
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-top: 3px solid {accent_amber}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_amber}; font-size: {body_sz}; margin-bottom: 4px;">🛑 Rule #2: 2-Strike Cooldown per Stock</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        If a stock stops you out twice within 30 days, <b style="color:{text_primary};">ban it for 30 days</b>.<br/>
+                        • Prevents chop/revenge loops (e.g., 3 repeat losses on the same name cost -3.02R in Block 2 50 EMA).
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-top: 3px solid {accent_green}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_green}; font-size: {body_sz}; margin-bottom: 4px;">💰 Rule #3: +1.5R Breakeven & +2.0R 50% Lock</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        • At <b style="color:{text_primary};">+1.5R peak</b>: Ratchet Stop-Loss to entry (eliminated Round-Trip Failures: <b>3 → 0</b> from Block 1 to Block 2).<br/>
+                        • At <b style="color:{text_primary};">+2.0R target</b>: Book <b>50%</b> and trail the remaining runner on the strategy EMA close.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-top: 3px solid {accent_blue}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_blue}; font-size: {body_sz}; margin-bottom: 4px;">✂️ Rule #4: Fast Cut & Tail-Loss Cap</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.45;">
+                        • Block 2 cut loser hold time from <b>18.0d → 4.0d</b>. Never hold dead bases.<br/>
+                        • Keep single-trade tail risk capped near <b>1.0R–1.2R</b> (avoiding -2.3R overnight gap hits).<br/>
+                        • Cutting early and cleanly re-entering next day when structure re-confirms is valid & profitable.
+                    </div>
+                </div>
+            </div>
+            """
+        )
+
+    # SECTION 4: POST-TRADE JOURNALING & WEEKLY SYNC SOP
+    with st.container(border=True, key="runbook_sop_box"):
+        render_html_block(
+            f"""
+            <div style="border-bottom: 1px solid {border_color}; padding-bottom: 6px; margin-bottom: 10px;">
+                <span style="font-weight: 800; font-size: {'0.98em' if is_compact else '1.08em'}; color: {text_primary};">4. Broker Sync & MasterJournal Workflow (D:\\TradingJournal\\MasterJournal.xlsx)</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;">
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_blue}; font-size: {body_sz}; margin-bottom: 6px;">Step A — Sync Dhan Executions</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        1. Run <code style="color:{accent_blue};">DhanTradingJournal.exe</code> and pick <b>Option 1</b> (Sync Trades) or <b>Option 5</b> (Full Run).<br/>
+                        2. Enter your daily Dhan access token when prompted (Client ID is saved via <code style="color:{accent_blue};">DHAN_CLIENT_ID</code>).<br/>
+                        3. FIFO matcher aggregates partial exits automatically by <code style="color:{accent_blue};">TradeId</code> while keeping all manual tags safe.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_green}; font-size: {body_sz}; margin-bottom: 6px;">Step B — Tag 4 Clean Fields in MatchedTrades</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        • <b>Trade Type:</b> <code style="color:{text_primary};">Swing</code> or <code style="color:{text_primary};">Positional</code><br/>
+                        • <b>Strategy:</b> <code style="color:{text_primary};">200 EMA</code>, <code style="color:{text_primary};">50 EMA</code>, or <code style="color:{text_primary};">200 WEMA</code><br/>
+                        • <b>Block:</b> <code style="color:{text_primary};">Block 1</code>, <code style="color:{text_primary};">Block 2</code>, <code style="color:{text_primary};">Block 3</code>... (30-trade cycles)<br/>
+                        • <b>Planned 1R:</b> Actual ₹ risk budgeted (e.g., 1000, 2000, or half-risk) — <code style="color:{text_primary};">R-Multiple</code> auto-computes.
+                    </div>
+                </div>
+                <div style="background-color: {bg_subcard}; border: 1px solid {border_color}; border-radius: 8px; padding: {card_p};">
+                    <div style="font-weight: 800; color: {accent_amber}; font-size: {body_sz}; margin-bottom: 6px;">Step C — Review Segregated Matrix & Autopsy</div>
+                    <div style="font-size: {body_sz}; color: {text_secondary}; line-height: 1.5;">
+                        1. Run <b>Option 4</b> (Swing) / <b>Option 12</b> (Positional) in the console app.<br/>
+                        2. Compare blocks & strategies side-by-side in the unified <code style="color:{accent_blue};">Stats</code> tab (Win Rate, Profit Factor, True Net R, Expectancy).<br/>
+                        3. Inspect MAE/MFE & round-trip diagnostics in <code style="color:{accent_blue};">TradeReview - Swing B1 / B2 (200) / B2 (50)</code>.
+                    </div>
+                </div>
+            </div>
+            """
+        )

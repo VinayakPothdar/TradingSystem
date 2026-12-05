@@ -69,10 +69,23 @@ try
 
     if (choice is "4" or "5")
     {
-        Console.WriteLine("\n[Full Run Step 3/3] Running Swing Autopsy & Diagnostics...");
+        Console.WriteLine("\n[Full Run Step 3/3] Updating Stats Matrix & Running Swing Autopsy per Cohort...");
         excelExportService.BackfillRMultipleFormulas();
-        var (results, summary) = tradeReviewService.RunReview("Swing");
-        excelExportService.ExportTradeReview(results, summary, "TradeReview - Swing", "Swing Trading");
+        excelExportService.EnsureStatsSheets();
+
+        var swingCohorts = new (string? TradeType, string? Strategy, string? Block, string SheetName, string Title)[]
+        {
+            ("Swing", "200 EMA", "Block 1", "TradeReview - Swing B1", "Swing Block 1 (200 EMA)"),
+            ("Swing", "200 EMA", "Block 2", "TradeReview - Swing B2 (200)", "Swing Block 2 (200 EMA)"),
+            ("Swing", "50 EMA",  "Block 2", "TradeReview - Swing B2 (50)",  "Swing Block 2 (50 EMA)")
+        };
+
+        foreach (var cohort in swingCohorts)
+        {
+            var (results, summary) = tradeReviewService.RunReview(cohort.TradeType, cohort.Strategy, cohort.Block);
+            if (results.Count > 0)
+                excelExportService.ExportTradeReview(results, summary, cohort.SheetName, cohort.Title);
+        }
     }
 
     if (choice == "6")
@@ -118,6 +131,7 @@ try
     {
         Console.WriteLine("\nRunning Positional Autopsy & Diagnostics...");
         excelExportService.BackfillRMultipleFormulas();
+        excelExportService.EnsureStatsSheets();
         var (results, summary) = tradeReviewService.RunReview("Positional");
         excelExportService.ExportTradeReview(results, summary, "TradeReview - Positional", "Positional Trading");
     }

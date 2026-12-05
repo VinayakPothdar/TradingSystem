@@ -17,25 +17,34 @@ public class TradeReviewService
         _historicalFolder = ResolveHistoricalFolder(historicalFolder);
     }
 
-    public (List<TradeReviewResult> Results, WinnersLosersComparison Summary) RunReview(string? tradeTypeFilter = "Swing")
+    public (List<TradeReviewResult> Results, WinnersLosersComparison Summary) RunReview(
+        string? tradeTypeFilter = "Swing",
+        string? strategyFilter = null,
+        string? blockFilter = null)
     {
         Console.WriteLine("\nStarting Trade Review & Autopsy Analysis...");
         Console.WriteLine($"Journal path:      {_journalPath}");
         Console.WriteLine($"Historical folder: {_historicalFolder}");
-        Console.WriteLine($"Trade Type Filter: {(string.IsNullOrWhiteSpace(tradeTypeFilter) ? "All Trades" : tradeTypeFilter)}");
+        Console.WriteLine(
+            $"Cohort Filter:     Type={tradeTypeFilter ?? "All"} | Strategy={strategyFilter ?? "All"} | Block={blockFilter ?? "All"}");
 
         var allTrades = ReadMatchedTrades();
-        var trades = string.IsNullOrWhiteSpace(tradeTypeFilter)
-            ? allTrades
-            : allTrades.Where(t => string.Equals(t.TradeGrade?.Trim(), tradeTypeFilter.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        var trades = allTrades.Where(t =>
+            (string.IsNullOrWhiteSpace(tradeTypeFilter) ||
+             string.Equals(t.TradeGrade?.Trim(), tradeTypeFilter.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(strategyFilter) ||
+             string.Equals(t.Strategy?.Trim(), strategyFilter.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(blockFilter) ||
+             string.Equals(t.Block?.Trim(), blockFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+        ).ToList();
 
         if (trades.Count == 0)
         {
-            Console.WriteLine($"No matched trades found for filter '{(tradeTypeFilter ?? "All")}' in journal to review.");
+            Console.WriteLine($"No matched trades found for filter Type={tradeTypeFilter ?? "All"}, Strategy={strategyFilter ?? "All"}, Block={blockFilter ?? "All"}.");
             return (new List<TradeReviewResult>(), new WinnersLosersComparison());
         }
 
-        Console.WriteLine($"Found {trades.Count} closed {(tradeTypeFilter ?? "All")} trades to review.");
+        Console.WriteLine($"Found {trades.Count} closed trades in cohort to review.");
 
         // Load Nifty 50 benchmark candles
         var niftyCandles = LoadCandles("^NSEI");
@@ -87,8 +96,11 @@ public class TradeReviewService
 
         var returnPct = entryPrice > 0 ? ((exitPrice - entryPrice) / entryPrice) * 100m : 0m;
 
-        // Determine Initial Risk Per Share (1R)
-        // Fixed Rs 1,000 risk per trade (1R = 1k)
+        // Determine Initial Risk Per Share (1R) from trade's Planned 1R (defaults to Rs 1,000 if unset)
+        var planned1R = (trade.Planned1R.HasValue && trade.Planned1R.Value > 0)
+            ? trade.Planned1R.Value
+            : 1000.0m;
+
         decimal initialRisk;
         if (trade.StopLossPrice.HasValue && trade.StopLossPrice.Value > 0 && trade.StopLossPrice.Value < entryPrice)
         {
@@ -96,8 +108,7 @@ public class TradeReviewService
         }
         else if (trade.Quantity > 0)
         {
-            // Default 1k SL: 1R per share = Rs 1,000 / Quantity
-            initialRisk = 1000.0m / trade.Quantity;
+            initialRisk = planned1R / trade.Quantity;
         }
         else
         {
@@ -111,8 +122,8 @@ public class TradeReviewService
             ? trade.StopLossPrice.Value
             : (entryPrice - initialRisk);
 
-        // Realized R: Net PnL / 1,000 when Quantity > 0 (reflecting true net 1R payoff)
-        decimal? realizedR = trade.Quantity > 0 ? trade.NetPnL / 1000.0m : (exitPrice - entryPrice) / initialRisk;
+        // Realized R: Net PnL / Planned 1R when Quantity > 0 (reflecting true net 1R payoff)
+        decimal? realizedR = trade.Quantity > 0 ? trade.NetPnL / planned1R : (exitPrice - entryPrice) / initialRisk;
 
         // In-Trade Candles (from Buy Date to Sell Date)
         var inTradeCandles = stockCandles
@@ -136,12 +147,12 @@ public class TradeReviewService
 
         var mfePct = entryPrice > 0 ? ((peakPrice - entryPrice) / entryPrice) * 100m : 0m;
         var peakR = trade.Quantity > 0
-            ? ((peakPrice - entryPrice) * trade.Quantity) / 1000.0m
+            ? ((peakPrice - entryPrice) * trade.Quantity) / planned1R
             : (initialRisk > 0 ? (peakPrice - entryPrice) / initialRisk : (decimal?)null);
 
         var maePct = entryPrice > 0 ? ((troughPrice - entryPrice) / entryPrice) * 100m : 0m;
         var maxHeatR = trade.Quantity > 0
-            ? ((troughPrice - entryPrice) * trade.Quantity) / 1000.0m
+            ? ((troughPrice - entryPrice) * trade.Quantity) / planned1R
             : (initialRisk > 0 ? (troughPrice - entryPrice) / initialRisk : (decimal?)null);
 
         // Capture Efficiency
@@ -235,7 +246,7 @@ public class TradeReviewService
                 postExitMaxReturnPct = ((maxPostExitPrice.Value - exitPrice) / exitPrice) * 100m;
 
             if (trade.Quantity > 0)
-                postExitMaxR = ((maxPostExitPrice.Value - exitPrice) * trade.Quantity) / 1000.0m;
+                postExitMaxR = ((maxPostExitPrice.Value - exitPrice) * trade.Quantity) / planned1R;
             else if (initialRisk > 0)
                 postExitMaxR = (maxPostExitPrice.Value - exitPrice) / initialRisk;
 
@@ -577,32 +588,50 @@ public class TradeReviewService
         if (ws == null) return trades;
 
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
+        var lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 19;
+
+        var colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var c = 1; c <= lastCol; c++)
+        {
+            var header = ws.Cell(1, c).GetString().Trim();
+            if (!string.IsNullOrWhiteSpace(header))
+                colMap[header] = c;
+        }
+
+        int Col(string name, int fallback) => colMap.TryGetValue(name, out var idx) ? idx : fallback;
+
+        decimal? ReadOptionalDecimal(int row, int col)
+        {
+            var cell = ws.Cell(row, col);
+            if (cell.IsEmpty()) return null;
+            if (cell.DataType == XLDataType.Number) return cell.GetValue<decimal>();
+            return decimal.TryParse(cell.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : null;
+        }
 
         for (var row = 2; row <= lastRow; row++)
         {
-            var tradeId = ws.Cell(row, 1).GetString().Trim();
-            var symbol = ws.Cell(row, 2).GetString().Trim();
+            var tradeId = ws.Cell(row, Col("TradeId", 1)).GetString().Trim();
+            var symbol = ws.Cell(row, Col("Symbol", 2)).GetString().Trim();
             if (string.IsNullOrWhiteSpace(tradeId) || string.IsNullOrWhiteSpace(symbol))
                 continue;
 
-            var entryPrice = ws.Cell(row, 3).GetValue<decimal>();
-            var exitPrice = ws.Cell(row, 4).GetValue<decimal>();
-            var quantity = ws.Cell(row, 5).GetValue<int>();
-            var grossPnL = ws.Cell(row, 6).GetValue<decimal>();
-            var charges = ws.Cell(row, 7).GetValue<decimal>();
-            var netPnL = ws.Cell(row, 8).GetValue<decimal>();
+            var entryPrice = ws.Cell(row, Col("EntryPrice", 3)).GetValue<decimal>();
+            var exitPrice = ws.Cell(row, Col("ExitPrice", 4)).GetValue<decimal>();
+            var quantity = ws.Cell(row, Col("Quantity", 5)).GetValue<int>();
+            var grossPnL = ws.Cell(row, Col("GrossPnL", 6)).GetValue<decimal>();
+            var charges = ws.Cell(row, Col("Charges", 7)).GetValue<decimal>();
+            var netPnL = ws.Cell(row, Col("NetPnL", 8)).GetValue<decimal>();
 
-            var buyTime = ws.Cell(row, 9).GetDateTime();
-            var sellTime = ws.Cell(row, 10).GetDateTime();
-            var holdingDays = ws.Cell(row, 11).GetValue<double>();
-            var tradeType = ws.Cell(row, 12).GetString().Trim();
-
-            decimal? stopLoss = null;
-            var slCell = ws.Cell(row, 13);
-            if (!slCell.IsEmpty() && decimal.TryParse(slCell.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedSl))
-                stopLoss = parsedSl;
-            else if (!slCell.IsEmpty() && slCell.DataType == XLDataType.Number)
-                stopLoss = slCell.GetValue<decimal>();
+            var buyTime = ws.Cell(row, Col("BuyTime", 9)).GetDateTime();
+            var sellTime = ws.Cell(row, Col("SellTime", 10)).GetDateTime();
+            var holdingDays = ws.Cell(row, Col("HoldingDays", 11)).GetValue<double>();
+            var tradeType = ws.Cell(row, Col("Trade Type", 14)).GetString().Trim();
+            var strategy = colMap.TryGetValue("Strategy", out var stratCol) ? ws.Cell(row, stratCol).GetString().Trim() : "";
+            var block = colMap.TryGetValue("Block", out var blkCol) ? ws.Cell(row, blkCol).GetString().Trim() : "";
+            var planned1R = colMap.TryGetValue("Planned 1R", out var p1rCol) ? ReadOptionalDecimal(row, p1rCol) : null;
+            var stopLoss = colMap.TryGetValue("StopLossPrice", out var slCol) ? ReadOptionalDecimal(row, slCol) : null;
 
             trades.Add(new MatchedTrade
             {
@@ -617,7 +646,10 @@ public class TradeReviewService
                 BuyTime = buyTime,
                 SellTime = sellTime,
                 HoldingDays = holdingDays,
-                TradeGrade = tradeType, // store Trade Type here
+                TradeGrade = tradeType,
+                Strategy = strategy,
+                Block = block,
+                Planned1R = planned1R,
                 StopLossPrice = stopLoss
             });
         }

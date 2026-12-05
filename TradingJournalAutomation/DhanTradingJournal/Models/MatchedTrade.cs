@@ -21,8 +21,9 @@ public class MatchedTrade
     public decimal? RiskAmount { get; set; }
     public decimal? RMultiple { get; set; }
     public string? TradeGrade { get; set; }
+    public string? Strategy { get; set; }
+    public string? Block { get; set; }
+    public decimal? Planned1R { get; set; }
 
-    public decimal? MaxPriceAfterExit { get; set; }
-    public decimal? ObservedTrailR { get; set; }
     public string? Notes { get; set; }
 }

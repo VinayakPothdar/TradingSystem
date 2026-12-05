@@ -112,8 +112,7 @@ public class ExcelExportService
                 row = ++lastRow;
                 worksheet.Cell(row, 1).Value = aggregate.TradeId;
                 worksheet.Cell(row, 2).Value = aggregate.Symbol;
-                worksheet.Cell(row, 14).FormulaA1 = $"=IF(M{row}<>\"\", C{row}-M{row}, ROUND(1000/E{row}, 2))";
-                worksheet.Cell(row, 15).FormulaA1 = $"=IF(M{row}<>\"\", H{row}/((C{row}-M{row})*E{row}), ROUND(H{row}/1000, 2))";
+                worksheet.Cell(row, 17).Value = 1000; // Flexible default 1R; user can edit freely (e.g., 500, 1000, 2000, 3000)
                 inserted++;
             }
 
@@ -126,10 +125,10 @@ public class ExcelExportService
             SetDate(worksheet, row, 9, aggregate.BuyTime);
             SetDate(worksheet, row, 10, aggregate.SellTime);
             worksheet.Cell(row, 11).Value = aggregate.HoldingDays;
+            ApplyMatchedTradeRowFormulas(worksheet, row);
         }
 
-        worksheet.Columns().AdjustToContents();
-        ApplyRMultipleFormatting(worksheet);
+        ApplyMatchedTradeSheetFormatting(worksheet);
 
         SafeSave(workbook);
         Console.WriteLine($"\nMatchedTrades sync complete | Inserted: {inserted} | Updated: {updated}");
@@ -197,15 +196,14 @@ public class ExcelExportService
 
         for (var row = 2; row <= lastRow; row++)
         {
-            var riskCell = worksheet.Cell(row, 14);
-            var rMultipleCell = worksheet.Cell(row, 15);
+            if (string.IsNullOrWhiteSpace(worksheet.Cell(row, 1).GetString()))
+                continue;
 
-            riskCell.FormulaA1 = $"=IF(M{row}<>\"\", C{row}-M{row}, ROUND(1000/E{row}, 2))";
-            rMultipleCell.FormulaA1 = $"=IF(M{row}<>\"\", H{row}/((C{row}-M{row})*E{row}), ROUND(H{row}/1000, 2))";
+            ApplyMatchedTradeRowFormulas(worksheet, row);
             updated++;
         }
 
-        ApplyRMultipleFormatting(worksheet);
+        ApplyMatchedTradeSheetFormatting(worksheet);
         SafeSave(workbook);
         Console.WriteLine($"Backfill complete | Rows updated: {updated}");
     }
@@ -214,16 +212,16 @@ public class ExcelExportService
     {
         using var workbook = OpenOrCreateWorkbook();
 
-        // Remove legacy combined Stats sheet if present
-        var legacyStats = workbook.Worksheets.FirstOrDefault(w => w.Name == "Stats");
-        legacyStats?.Delete();
+        // Remove legacy fragmented Stats tabs and stale unsegregated TradeReview - Swing
+        foreach (var oldName in new[] { "Stats - All Trades", "Stats - Swing", "Stats - Positional", "TradeReview - Swing" })
+        {
+            workbook.Worksheets.FirstOrDefault(w => w.Name == oldName)?.Delete();
+        }
 
-        BuildCategoryStatsSheet(workbook, "Stats - All Trades", "All Trades", null);
-        BuildCategoryStatsSheet(workbook, "Stats - Swing", "Swing", "Swing");
-        BuildCategoryStatsSheet(workbook, "Stats - Positional", "Positional", "Positional");
+        BuildComparisonStatsSheet(workbook);
 
         SafeSave(workbook);
-        Console.WriteLine("Stats sheets updated: 'Stats - All Trades', 'Stats - Swing', 'Stats - Positional'.");
+        Console.WriteLine("Stats comparison matrix updated: 'Stats'.");
     }
 
     public void EnsureStatsSheet() => EnsureStatsSheets();
@@ -498,180 +496,239 @@ public class ExcelExportService
         Console.WriteLine($"TradeReview sheet exported successfully with {results.Count} trades analyzed.");
     }
 
-    private static void BuildCategoryStatsSheet(
-        XLWorkbook workbook,
-        string sheetName,
-        string categoryTitle,
-        string? tradeTypeFilter)
+    private sealed record StatsCohort(string Header, string? TradeType, string? Strategy, string? Block);
+
+    private static void BuildComparisonStatsSheet(XLWorkbook workbook)
     {
-        var worksheet = workbook.Worksheets.FirstOrDefault(w => w.Name == sheetName)
-                        ?? workbook.Worksheets.Add(sheetName);
+        var worksheet = workbook.Worksheets.FirstOrDefault(w => w.Name == "Stats")
+                        ?? workbook.Worksheets.Add("Stats");
 
         worksheet.Clear();
 
-        // Title and Subtitle
-        worksheet.Cell(1, 1).Value = $"Trade Journal — Performance Stats ({categoryTitle})";
+        var cohorts = new List<StatsCohort>
+        {
+            new("Swing B1\n(200 EMA)", "Swing", "200 EMA", "Block 1"),
+            new("Swing B2\n(200 EMA)", "Swing", "200 EMA", "Block 2"),
+            new("Swing B2\n(50 EMA)", "Swing", "50 EMA", "Block 2"),
+            new("All 200 EMA", null, "200 EMA", null),
+            new("All 50 EMA", null, "50 EMA", null),
+            new("Positional", "Positional", null, null),
+            new("All Trades", null, null, null)
+        };
+
+        var navy = XLColor.FromArgb(27, 42, 74);
+        var softGreen = XLColor.FromArgb(198, 239, 206);
+        var softRed = XLColor.FromArgb(255, 199, 206);
+
+        worksheet.Cell(1, 1).Value = "Trade Journal — Segregated Performance Comparison";
         worksheet.Cell(1, 1).Style.Font.Bold = true;
         worksheet.Cell(1, 1).Style.Font.FontSize = 14;
-        worksheet.Cell(1, 1).Style.Font.FontColor = XLColor.FromArgb(27, 42, 74);
+        worksheet.Cell(1, 1).Style.Font.FontColor = navy;
 
-        worksheet.Cell(2, 1).Value = "Auto-updates from MatchedTrades — just rerun sync, no manual edits needed";
+        worksheet.Cell(2, 1).Value =
+            "Auto-updates from MatchedTrades (N=Trade Type, O=Strategy, P=Block, Q=Planned 1R, R=R-Multiple). Change Planned 1R anytime to scale risk up/down.";
         worksheet.Cell(2, 1).Style.Font.Italic = true;
         worksheet.Cell(2, 1).Style.Font.FontSize = 10;
         worksheet.Cell(2, 1).Style.Font.FontColor = XLColor.FromArgb(90, 90, 90);
 
-        // Header Row (Row 4)
         worksheet.Cell(4, 1).Value = "Metric";
-        worksheet.Cell(4, 2).Value = "Value";
+        for (var i = 0; i < cohorts.Count; i++)
+        {
+            var col = i + 2;
+            worksheet.Cell(4, col).Value = cohorts[i].Header;
+            worksheet.Cell(4, col).Style.Alignment.WrapText = true;
+            worksheet.Cell(4, col).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            worksheet.Cell(4, col).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        }
 
-        var headerRange = worksheet.Range("A4:B4");
+        var lastColLetter = ColumnLetter(cohorts.Count + 1);
+        var headerRange = worksheet.Range($"A4:{lastColLetter}4");
         headerRange.Style.Font.Bold = true;
-        headerRange.Style.Fill.BackgroundColor = XLColor.FromArgb(27, 42, 74);
+        headerRange.Style.Fill.BackgroundColor = navy;
         headerRange.Style.Font.FontColor = XLColor.White;
+        worksheet.Row(4).Height = 32;
 
-        var softGreen = XLColor.FromArgb(198, 239, 206);
-        var softRed = XLColor.FromArgb(255, 199, 206);
-
-        string fCountClosed, fCountWin, fCountLoss, fTotalPnl, fMaxProfit, fMaxLoss, fProfitFactor,
-               fAvgLoss, fAvgGain, fMean, fMedian, fStdev, fSkew, fHoldWin, fHoldLoss;
-
-        if (tradeTypeFilter == null)
+        var metricLabels = new[]
         {
-            fCountClosed = "=COUNT(MatchedTrades!H2:H100000)";
-            fCountWin = "=COUNTIF(MatchedTrades!H2:H100000,\">0\")";
-            fCountLoss = "=COUNTIF(MatchedTrades!H2:H100000,\"<0\")";
-            fTotalPnl = "=SUM(MatchedTrades!H2:H100000)";
-            fMaxProfit = "=IFERROR(MAX(MatchedTrades!H2:H100000),0)";
-            fMaxLoss = "=IFERROR(MIN(MatchedTrades!H2:H100000),0)";
-            fProfitFactor = "=IFERROR(SUMIF(MatchedTrades!H2:H100000,\">0\")/ABS(SUMIF(MatchedTrades!H2:H100000,\"<0\")),\"\")";
-            fAvgLoss = "=IFERROR(AVERAGEIF(MatchedTrades!H2:H100000,\"<0\"),0)";
-            fAvgGain = "=IFERROR(AVERAGEIF(MatchedTrades!H2:H100000,\">0\"),0)";
-            fMean = "=IFERROR(AVERAGE(MatchedTrades!H2:H100000),0)";
-            fMedian = "=IFERROR(MEDIAN(MatchedTrades!H2:H100000),0)";
-            fStdev = "=IFERROR(STDEV(MatchedTrades!H2:H100000),0)";
-            fSkew = "=IFERROR(SKEW(MatchedTrades!H2:H100000),0)";
-            fHoldWin = "=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!H2:H100000,\">0\"),0)";
-            fHoldLoss = "=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!H2:H100000,\"<0\"),0)";
-        }
-        else
+            "Total Closed Trades",
+            "Profitable Trades",
+            "Losing Trades",
+            "Win Rate %",
+            "Total Net P&L (₹)",
+            "Total Net R (True 1R)",
+            "Avg R / Trade",
+            "Max Profit (₹)",
+            "Max Loss (₹)",
+            "Profit Factor",
+            "Average Gain (₹)",
+            "Average Loss (₹)",
+            "RR (Avg Gain / Avg Loss)",
+            "Expectancy (Mean / Avg Loss)",
+            "Mean Net P&L (₹)",
+            "Median Net P&L (₹)",
+            "Std Dev Net P&L (₹)",
+            "Avg Holding Days (Winners)",
+            "Avg Holding Days (Losers)",
+            "Avg Capital Deployed (₹)"
+        };
+
+        for (var m = 0; m < metricLabels.Length; m++)
+            worksheet.Cell(5 + m, 1).Value = metricLabels[m];
+
+        for (var i = 0; i < cohorts.Count; i++)
         {
-            fCountClosed = $"=COUNTIFS(MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\"<>\")";
-            fCountWin = $"=COUNTIFS(MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\">0\")";
-            fCountLoss = $"=COUNTIFS(MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\"<0\")";
-            fTotalPnl = $"=SUMIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\")";
-            fMaxProfit = $"=IFERROR(MAXIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\"),0)";
-            fMaxLoss = $"=IFERROR(MINIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\"),0)";
-            fProfitFactor = $"=IFERROR(SUMIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\">0\")/ABS(SUMIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\"<0\")),\"\")";
-            fAvgLoss = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\"<0\"),0)";
-            fAvgGain = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\">0\"),0)";
-            fMean = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\"),0)";
-            fMedian = $"=IFERROR(MEDIAN(FILTER(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000=\"{tradeTypeFilter}\")),0)";
-            fStdev = $"=IFERROR(STDEV(FILTER(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000=\"{tradeTypeFilter}\")),0)";
-            fSkew = $"=IFERROR(SKEW(FILTER(MatchedTrades!H2:H100000,MatchedTrades!L2:L100000=\"{tradeTypeFilter}\")),0)";
-            fHoldWin = $"=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\">0\"),0)";
-            fHoldLoss = $"=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!L2:L100000,\"{tradeTypeFilter}\",MatchedTrades!H2:H100000,\"<0\"),0)";
+            var colIdx = i + 2;
+            var c = ColumnLetter(colIdx);
+            var cohort = cohorts[i];
+            var ifs = BuildIfsCriteria(cohort);
+            var mask = BuildFilterMask(cohort);
+            var isUnfiltered = string.IsNullOrEmpty(ifs);
+
+            string fCountClosed, fCountWin, fCountLoss, fTotalPnl, fTotalR, fMaxProfit, fMaxLoss,
+                   fProfitFactor, fAvgGain, fAvgLoss, fMean, fMedian, fStdev, fHoldWin, fHoldLoss, fAvgCap;
+
+            if (isUnfiltered)
+            {
+                fCountClosed = "=COUNT(MatchedTrades!H2:H100000)";
+                fCountWin = "=COUNTIF(MatchedTrades!H2:H100000,\">0\")";
+                fCountLoss = "=COUNTIF(MatchedTrades!H2:H100000,\"<0\")";
+                fTotalPnl = "=SUM(MatchedTrades!H2:H100000)";
+                fTotalR = "=SUM(MatchedTrades!R2:R100000)";
+                fMaxProfit = "=IFERROR(MAX(MatchedTrades!H2:H100000),0)";
+                fMaxLoss = "=IFERROR(MIN(MatchedTrades!H2:H100000),0)";
+                fProfitFactor = "=IFERROR(SUMIF(MatchedTrades!H2:H100000,\">0\")/ABS(SUMIF(MatchedTrades!H2:H100000,\"<0\")),\"\")";
+                fAvgGain = "=IFERROR(AVERAGEIF(MatchedTrades!H2:H100000,\">0\"),0)";
+                fAvgLoss = "=IFERROR(AVERAGEIF(MatchedTrades!H2:H100000,\"<0\"),0)";
+                fMean = "=IFERROR(AVERAGE(MatchedTrades!H2:H100000),0)";
+                fMedian = "=IFERROR(MEDIAN(MatchedTrades!H2:H100000),0)";
+                fStdev = "=IFERROR(STDEV(MatchedTrades!H2:H100000),0)";
+                fHoldWin = "=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!H2:H100000,\">0\"),0)";
+                fHoldLoss = "=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,MatchedTrades!H2:H100000,\"<0\"),0)";
+                fAvgCap = "=IFERROR(AVERAGE(MatchedTrades!L2:L100000),0)";
+            }
+            else
+            {
+                fCountClosed = $"=COUNTIFS({ifs},MatchedTrades!H2:H100000,\"<>\")";
+                fCountWin = $"=COUNTIFS({ifs},MatchedTrades!H2:H100000,\">0\")";
+                fCountLoss = $"=COUNTIFS({ifs},MatchedTrades!H2:H100000,\"<0\")";
+                fTotalPnl = $"=SUMIFS(MatchedTrades!H2:H100000,{ifs})";
+                fTotalR = $"=SUMIFS(MatchedTrades!R2:R100000,{ifs})";
+                fMaxProfit = $"=IFERROR(MAXIFS(MatchedTrades!H2:H100000,{ifs}),0)";
+                fMaxLoss = $"=IFERROR(MINIFS(MatchedTrades!H2:H100000,{ifs}),0)";
+                fProfitFactor = $"=IFERROR(SUMIFS(MatchedTrades!H2:H100000,{ifs},MatchedTrades!H2:H100000,\">0\")/ABS(SUMIFS(MatchedTrades!H2:H100000,{ifs},MatchedTrades!H2:H100000,\"<0\")),\"\")";
+                fAvgGain = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,{ifs},MatchedTrades!H2:H100000,\">0\"),0)";
+                fAvgLoss = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,{ifs},MatchedTrades!H2:H100000,\"<0\"),0)";
+                fMean = $"=IFERROR(AVERAGEIFS(MatchedTrades!H2:H100000,{ifs}),0)";
+                fMedian = $"=IFERROR(MEDIAN(FILTER(MatchedTrades!H2:H100000,{mask})),0)";
+                fStdev = $"=IFERROR(STDEV(FILTER(MatchedTrades!H2:H100000,{mask})),0)";
+                fHoldWin = $"=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,{ifs},MatchedTrades!H2:H100000,\">0\"),0)";
+                fHoldLoss = $"=IFERROR(AVERAGEIFS(MatchedTrades!K2:K100000,{ifs},MatchedTrades!H2:H100000,\"<0\"),0)";
+                fAvgCap = $"=IFERROR(AVERAGEIFS(MatchedTrades!L2:L100000,{ifs}),0)";
+            }
+
+            SetStatCell(worksheet, 5, colIdx, fCountClosed, "#,##0");
+            SetStatCell(worksheet, 6, colIdx, fCountWin, "#,##0");
+            SetStatCell(worksheet, 7, colIdx, fCountLoss, "#,##0");
+            SetStatCell(worksheet, 8, colIdx, $"=IF({c}5>0,{c}6/{c}5,0)", "0.0%");
+            SetStatCell(worksheet, 9, colIdx, fTotalPnl, "#,##0.00");
+            SetStatCell(worksheet, 10, colIdx, fTotalR, "+0.00;-0.00;0.00");
+            SetStatCell(worksheet, 11, colIdx, $"=IF({c}5>0,{c}10/{c}5,0)", "+0.00;-0.00;0.00");
+            SetStatCell(worksheet, 12, colIdx, fMaxProfit, "#,##0.00");
+            SetStatCell(worksheet, 13, colIdx, fMaxLoss, "#,##0.00");
+            SetStatCell(worksheet, 14, colIdx, fProfitFactor, "0.00");
+            SetStatCell(worksheet, 15, colIdx, fAvgGain, "#,##0.00");
+            SetStatCell(worksheet, 16, colIdx, fAvgLoss, "#,##0.00");
+            SetStatCell(worksheet, 17, colIdx, $"=IF({c}16=0,\"\",ABS({c}15/{c}16))", "0.00");
+            SetStatCell(worksheet, 18, colIdx, $"=IF({c}16=0,\"\",{c}19/ABS({c}16))", "+0.00;-0.00;0.00");
+            SetStatCell(worksheet, 19, colIdx, fMean, "#,##0.00");
+            SetStatCell(worksheet, 20, colIdx, fMedian, "#,##0.00");
+            SetStatCell(worksheet, 21, colIdx, fStdev, "#,##0.00");
+            SetStatCell(worksheet, 22, colIdx, fHoldWin, "0.0");
+            SetStatCell(worksheet, 23, colIdx, fHoldLoss, "0.0");
+            SetStatCell(worksheet, 24, colIdx, fAvgCap, "#,##0");
+
+            // Conditional formatting per cohort column
+            worksheet.Range($"{c}8").AddConditionalFormat().WhenIsTrue($"{c}8>=0.333").Fill.SetBackgroundColor(softGreen);
+            worksheet.Range($"{c}8").AddConditionalFormat().WhenIsTrue($"AND({c}8<0.333,{c}5>0)").Fill.SetBackgroundColor(softRed);
+
+            foreach (var rNum in new[] { 9, 10, 11, 18, 19 })
+            {
+                worksheet.Range($"{c}{rNum}").AddConditionalFormat().WhenIsTrue($"{c}{rNum}>0").Fill.SetBackgroundColor(softGreen);
+                worksheet.Range($"{c}{rNum}").AddConditionalFormat().WhenIsTrue($"{c}{rNum}<0").Fill.SetBackgroundColor(softRed);
+            }
+
+            worksheet.Range($"{c}14").AddConditionalFormat().WhenIsTrue($"{c}14>=1.0").Fill.SetBackgroundColor(softGreen);
+            worksheet.Range($"{c}14").AddConditionalFormat().WhenIsTrue($"AND({c}14<1.0,{c}14<>\"\")").Fill.SetBackgroundColor(softRed);
         }
 
-        SetSingleStatRow(worksheet, 5, "Total Closed Trades", fCountClosed, "#,##0");
-        SetSingleStatRow(worksheet, 6, "Profitable Trades", fCountWin, "#,##0", softGreen);
-        SetSingleStatRow(worksheet, 7, "Losing Trades", fCountLoss, "#,##0", softRed);
-        SetSingleStatRow(worksheet, 8, "System Accuracy (Win Rate)", "=IF(B5>0,B6/B5,0)", "0.0%");
-        SetSingleStatRow(worksheet, 9, "Total Profit/Loss", fTotalPnl, "#,##0.00");
-        SetSingleStatRow(worksheet, 10, "Max Profit", fMaxProfit, "#,##0.00", softGreen);
-        SetSingleStatRow(worksheet, 11, "Max Loss", fMaxLoss, "#,##0.00", softRed);
-        SetSingleStatRow(worksheet, 12, "Profit Factor", fProfitFactor, "0.00");
-        SetSingleStatRow(worksheet, 13, "Average Loss", fAvgLoss, "#,##0.00");
-        SetSingleStatRow(worksheet, 14, "Average Gain", fAvgGain, "#,##0.00");
-        SetSingleStatRow(worksheet, 15, "RR (Avg Gain / Avg Loss)", "=IF(B13=0,\"\",ABS(B14/B13))", "0.00", softGreen);
-        SetSingleStatRow(worksheet, 16, "Mean (Net P&L)", fMean, "#,##0.00");
-        SetSingleStatRow(worksheet, 17, "Median (Net P&L)", fMedian, "#,##0.00");
-        SetSingleStatRow(worksheet, 18, "Standard Deviation", fStdev, "#,##0.00");
-        SetSingleStatRow(worksheet, 19, "Coefficient of Variation", "=IF(B16=0,\"\",ABS(B18/B16))", "0.00");
-        SetSingleStatRow(worksheet, 20, "Skewness", fSkew, "0.000", softGreen);
-        SetSingleStatRow(worksheet, 21, "Expectancy (Mean/AvgLoss, R)", "=IF(B13=0,\"\",ABS(B16/B13))", "0.00", softGreen);
-        SetSingleStatRow(worksheet, 22, "Avg Holding Days (Winners)", fHoldWin, "0.0", softGreen);
-        SetSingleStatRow(worksheet, 23, "Avg Holding Days (Losers)", fHoldLoss, "0.0", softRed);
+        worksheet.Cell(26, 1).Value =
+            "Win Rate is green >= 33.3% (1:2 R:R breakeven). Net P&L, True R, Expectancy & Profit Factor (>=1.0) highlight green/red automatically.";
+        worksheet.Cell(26, 1).Style.Font.Italic = true;
+        worksheet.Cell(26, 1).Style.Font.FontSize = 9;
+        worksheet.Cell(26, 1).Style.Font.FontColor = XLColor.FromArgb(120, 120, 120);
 
-        // Footnote in Row 25
-        worksheet.Cell(25, 1).Value =
-            "Win-rate cell is green when >=33.3% (breakeven at standard 1:2 R:R). Profit Factor / RR green when >=1.0. Auto-updates as you tag trades in MatchedTrades.";
-        worksheet.Cell(25, 1).Style.Font.Italic = true;
-        worksheet.Cell(25, 1).Style.Font.FontSize = 9;
-        worksheet.Cell(25, 1).Style.Font.FontColor = XLColor.FromArgb(120, 120, 120);
-
-        // Gridlines & borders
-        var tableRange = worksheet.Range("A4:B23");
+        var tableRange = worksheet.Range($"A4:{lastColLetter}24");
         tableRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
         tableRange.Style.Border.InsideBorderColor = XLColor.FromArgb(220, 220, 220);
         tableRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
         tableRange.Style.Border.OutsideBorderColor = XLColor.FromArgb(180, 180, 180);
 
-        worksheet.Range("A5:A23").Style.Font.Bold = true;
-        worksheet.Range("B5:B23").Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        worksheet.Range("A5:A24").Style.Font.Bold = true;
+        worksheet.Range($"B5:{lastColLetter}24").Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
-        // Conditional formatting for Win Rate (B8)
-        var winRateRange = worksheet.Range("B8");
-        winRateRange.AddConditionalFormat()
-            .WhenIsTrue("B8>=0.333")
-            .Fill.SetBackgroundColor(softGreen);
-        winRateRange.AddConditionalFormat()
-            .WhenIsTrue("AND(B8<0.333,B8>0)")
-            .Fill.SetBackgroundColor(softRed);
+        worksheet.Column(1).Width = 30;
+        for (var col = 2; col <= cohorts.Count + 1; col++)
+            worksheet.Column(col).Width = 17;
 
-        // Conditional formatting for Total Profit/Loss (B9)
-        var totalPnlRange = worksheet.Range("B9");
-        totalPnlRange.AddConditionalFormat()
-            .WhenIsTrue("B9>0")
-            .Fill.SetBackgroundColor(softGreen);
-        totalPnlRange.AddConditionalFormat()
-            .WhenIsTrue("B9<0")
-            .Fill.SetBackgroundColor(softRed);
-
-        // Conditional formatting for Profit Factor (B12)
-        var pfRange = worksheet.Range("B12");
-        pfRange.AddConditionalFormat()
-            .WhenIsTrue("B12>=1.0")
-            .Fill.SetBackgroundColor(softGreen);
-        pfRange.AddConditionalFormat()
-            .WhenIsTrue("AND(B12<1.0,B12>0)")
-            .Fill.SetBackgroundColor(softRed);
-
-        // Conditional formatting for Mean and Median Net P&L (B16, B17)
-        var meanRange = worksheet.Range("B16");
-        meanRange.AddConditionalFormat()
-            .WhenIsTrue("B16>0")
-            .Fill.SetBackgroundColor(softGreen);
-        meanRange.AddConditionalFormat()
-            .WhenIsTrue("B16<0")
-            .Fill.SetBackgroundColor(softRed);
-
-        var medianRange = worksheet.Range("B17");
-        medianRange.AddConditionalFormat()
-            .WhenIsTrue("B17>0")
-            .Fill.SetBackgroundColor(softGreen);
-        medianRange.AddConditionalFormat()
-            .WhenIsTrue("B17<0")
-            .Fill.SetBackgroundColor(softRed);
-
-        // Explicit generous column widths to ensure numbers NEVER display as #####
-        worksheet.Column(1).Width = 34;
-        worksheet.Column(2).Width = 20;
+        worksheet.SheetView.FreezeRows(4);
+        worksheet.SheetView.FreezeColumns(1);
     }
 
-    private static void SetSingleStatRow(
+    private static string BuildIfsCriteria(StatsCohort cohort)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(cohort.TradeType))
+            parts.Add($"MatchedTrades!N2:N100000,\"{cohort.TradeType}\"");
+        if (!string.IsNullOrEmpty(cohort.Strategy))
+            parts.Add($"MatchedTrades!O2:O100000,\"{cohort.Strategy}\"");
+        if (!string.IsNullOrEmpty(cohort.Block))
+            parts.Add($"MatchedTrades!P2:P100000,\"{cohort.Block}\"");
+        return string.Join(",", parts);
+    }
+
+    private static string BuildFilterMask(StatsCohort cohort)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(cohort.TradeType))
+            parts.Add($"(MatchedTrades!N2:N100000=\"{cohort.TradeType}\")");
+        if (!string.IsNullOrEmpty(cohort.Strategy))
+            parts.Add($"(MatchedTrades!O2:O100000=\"{cohort.Strategy}\")");
+        if (!string.IsNullOrEmpty(cohort.Block))
+            parts.Add($"(MatchedTrades!P2:P100000=\"{cohort.Block}\")");
+        return string.Join("*", parts);
+    }
+
+    private static string ColumnLetter(int colIndex)
+    {
+        var name = string.Empty;
+        while (colIndex > 0)
+        {
+            var mod = (colIndex - 1) % 26;
+            name = (char)('A' + mod) + name;
+            colIndex = (colIndex - mod) / 26;
+        }
+        return name;
+    }
+
+    private static void SetStatCell(
         IXLWorksheet worksheet,
         int row,
-        string metric,
+        int col,
         string formula,
-        string numberFormat,
-        XLColor? bgColor = null)
+        string numberFormat)
     {
-        worksheet.Cell(row, 1).Value = metric;
-        worksheet.Cell(row, 2).FormulaA1 = formula;
-        worksheet.Cell(row, 2).Style.NumberFormat.Format = numberFormat;
-
-        if (bgColor != null)
-            worksheet.Cell(row, 2).Style.Fill.BackgroundColor = bgColor;
+        worksheet.Cell(row, col).FormulaA1 = formula;
+        worksheet.Cell(row, col).Style.NumberFormat.Format = numberFormat;
     }
 
     private void SafeSave(XLWorkbook workbook)
@@ -791,8 +848,8 @@ public class ExcelExportService
         var headers = new[]
         {
             "TradeId", "Symbol", "EntryPrice", "ExitPrice", "Quantity", "GrossPnL", "Charges",
-            "NetPnL", "BuyTime", "SellTime", "HoldingDays", "Trade Type", "StopLossPrice", "RiskAmount",
-            "R-Multiple", "Grade (W/L)", "MaxPriceAfterExit", "ObservedTrailR", "Notes"
+            "NetPnL", "BuyTime", "SellTime", "HoldingDays", "Capital", "Return %",
+            "Trade Type", "Strategy", "Block", "Planned 1R", "R-Multiple", "Notes"
         };
 
         WriteHeaders(worksheet, headers);
@@ -801,21 +858,102 @@ public class ExcelExportService
     private static void EnsureMatchedTradeColumns(IXLWorksheet worksheet)
     {
         var header12 = worksheet.Cell(1, 12).GetString().Trim();
-        if (string.Equals(header12, "StopLossPrice", StringComparison.OrdinalIgnoreCase))
-        {
-            // Existing sheet using legacy column layout: insert "Trade Type" at column 12
-            worksheet.Column(12).InsertColumnsBefore(1);
-            worksheet.Cell(1, 12).Value = "Trade Type";
-            StyleHeaderRow(worksheet);
+        if (string.Equals(header12, "Capital", StringComparison.OrdinalIgnoreCase))
+            return;
 
-            // Re-apply formulas for RiskAmount (col 14) and R-Multiple (col 15)
-            var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
-            for (var row = 2; row <= lastRow; row++)
+        // Migrate from legacy schema (either 18-col without Trade Type, or 19-col with Trade Type at L and Notes at S)
+        var hasTradeTypeAt12 = string.Equals(header12, "Trade Type", StringComparison.OrdinalIgnoreCase);
+        var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
+
+        var preserved = new List<(string TradeType, string Strategy, string Block, decimal Planned1R, string Notes)>();
+        for (var row = 2; row <= lastRow; row++)
+        {
+            var rawType = hasTradeTypeAt12 ? worksheet.Cell(row, 12).GetString().Trim() : "Swing";
+            var notes = worksheet.Cell(row, hasTradeTypeAt12 ? 19 : 18).GetString().Trim();
+            var symbol = worksheet.Cell(row, 2).GetString().Trim();
+
+            var (tradeType, strategy, block, planned1R) = rawType switch
             {
-                worksheet.Cell(row, 14).FormulaA1 = $"=IF(M{row}<>\"\", C{row}-M{row}, ROUND(1000/E{row}, 2))";
-                worksheet.Cell(row, 15).FormulaA1 = $"=IF(M{row}<>\"\", H{row}/((C{row}-M{row})*E{row}), ROUND(H{row}/1000, 2))";
-            }
+                "Swing2_200" => (
+                    "Swing",
+                    "200 EMA",
+                    "Block 2",
+                    (symbol.Contains("Hitachi", StringComparison.OrdinalIgnoreCase) ||
+                     symbol.Contains("Aegis", StringComparison.OrdinalIgnoreCase)) ? 1000m : 2000m
+                ),
+                "Swing2_50" or "Swing2" => ("Swing", "50 EMA", "Block 2", 1000m),
+                "Positional" => ("Positional", "200 WEMA", "Block 1", 1000m),
+                _ => ("Swing", "200 EMA", "Block 1", 1000m)
+            };
+
+            preserved.Add((tradeType, strategy, block, planned1R, notes));
         }
+
+        CreateMatchedTradeHeaders(worksheet);
+        for (var i = 0; i < preserved.Count; i++)
+        {
+            var row = i + 2;
+            var p = preserved[i];
+            worksheet.Cell(row, 14).Value = p.TradeType;
+            worksheet.Cell(row, 15).Value = p.Strategy;
+            worksheet.Cell(row, 16).Value = p.Block;
+            worksheet.Cell(row, 17).Value = p.Planned1R;
+            worksheet.Cell(row, 19).Value = p.Notes;
+            ApplyMatchedTradeRowFormulas(worksheet, row);
+        }
+    }
+
+    private static void ApplyMatchedTradeRowFormulas(IXLWorksheet worksheet, int row)
+    {
+        worksheet.Cell(row, 12).FormulaA1 = $"=ROUND(C{row}*E{row}, 2)";
+        worksheet.Cell(row, 13).FormulaA1 = $"=IF(C{row}>0, (D{row}-C{row})/C{row}, 0)";
+        worksheet.Cell(row, 18).FormulaA1 = $"=IF(AND(Q{row}<>\"\",Q{row}>0), ROUND(H{row}/Q{row}, 2), ROUND(H{row}/1000, 2))";
+    }
+
+    private static void ApplyMatchedTradeSheetFormatting(IXLWorksheet worksheet)
+    {
+        worksheet.Column(1).Hide();
+
+        worksheet.Column(3).Style.NumberFormat.Format = "#,##0.00";
+        worksheet.Column(4).Style.NumberFormat.Format = "#,##0.00";
+        worksheet.Column(5).Style.NumberFormat.Format = "#,##0";
+        worksheet.Column(6).Style.NumberFormat.Format = "#,##0.00";
+        worksheet.Column(7).Style.NumberFormat.Format = "#,##0.00";
+        worksheet.Column(8).Style.NumberFormat.Format = "#,##0.00";
+        worksheet.Column(11).Style.NumberFormat.Format = "#,##0";
+        worksheet.Column(12).Style.NumberFormat.Format = "#,##0";
+        worksheet.Column(13).Style.NumberFormat.Format = "0.0%";
+        worksheet.Column(17).Style.NumberFormat.Format = "#,##0";
+        worksheet.Column(18).Style.NumberFormat.Format = "+0.00;-0.00;0.00";
+
+        // Soft dropdown validations (Trade Type, Strategy, Block) — Planned 1R left open for any numeric amount
+        var typeVal = worksheet.Range("N2:N1000").CreateDataValidation();
+        typeVal.List("\"Swing,Positional\"", true);
+        typeVal.IgnoreBlanks = true;
+
+        var stratVal = worksheet.Range("O2:O1000").CreateDataValidation();
+        stratVal.List("\"200 EMA,50 EMA,200 WEMA\"", true);
+        stratVal.IgnoreBlanks = true;
+
+        var blockVal = worksheet.Range("P2:P1000").CreateDataValidation();
+        blockVal.List("\"Block 1,Block 2,Block 3\"", true);
+        blockVal.ErrorStyle = XLErrorStyle.Information;
+        blockVal.IgnoreBlanks = true;
+
+        var softGreen = XLColor.FromArgb(198, 239, 206);
+        var softRed = XLColor.FromArgb(255, 199, 206);
+
+        var retRange = worksheet.Range("M2:M1000");
+        retRange.AddConditionalFormat().WhenIsTrue("M2>0").Fill.SetBackgroundColor(softGreen);
+        retRange.AddConditionalFormat().WhenIsTrue("M2<0").Fill.SetBackgroundColor(softRed);
+
+        var rMultipleRange = worksheet.Range("R2:R1000");
+        rMultipleRange.AddConditionalFormat().WhenIsTrue("R2>0").Fill.SetBackgroundColor(softGreen);
+        rMultipleRange.AddConditionalFormat().WhenIsTrue("R2<0").Fill.SetBackgroundColor(softRed);
+
+        worksheet.Columns(2, 19).AdjustToContents();
+        worksheet.Column(19).Width = Math.Max(worksheet.Column(19).Width, 45);
+        worksheet.SheetView.FreezeRows(1);
     }
 
     private static void CreateScreenerHeaders(IXLWorksheet worksheet)
@@ -844,17 +982,6 @@ public class ExcelExportService
         row.Style.Font.Bold = true;
         row.Style.Fill.BackgroundColor = XLColor.FromArgb(27, 42, 74);
         row.Style.Font.FontColor = XLColor.White;
-    }
-
-    private static void ApplyRMultipleFormatting(IXLWorksheet worksheet)
-    {
-        var rMultipleRange = worksheet.Range("O2:O1000");
-        rMultipleRange.AddConditionalFormat()
-            .WhenIsTrue("O2>0")
-            .Fill.SetBackgroundColor(XLColor.FromArgb(198, 239, 206));
-        rMultipleRange.AddConditionalFormat()
-            .WhenIsTrue("O2<0")
-            .Fill.SetBackgroundColor(XLColor.FromArgb(255, 199, 206));
     }
 
     private static XLColor GetGradeColor(string grade) =>
