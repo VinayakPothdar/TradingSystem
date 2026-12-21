@@ -33,7 +33,7 @@ from engine.gatekeeper import (
 from engine.scanner import export_scan_to_json, run_full_scan
 from engine.telegram import format_telegram_digest, send_telegram_message
 
-APP_VERSION = "9.1"
+APP_VERSION = "9.2"
 
 
 def render_html_block(html_str: str):
@@ -877,10 +877,10 @@ if "Live Scanner" in nav_page:
     # ==========================================
     raw_results = st.session_state.get("scan_results", [])
     
-    # Active Strategy selection (default: 50_EMA)
-    selected_strategy = st.session_state.get("strat_pill_val", "50_EMA")
-    if selected_strategy not in ["50_EMA", "200_EMA"]:
-        selected_strategy = "50_EMA"
+    # Active Strategy selection (default: 200_EMA)
+    selected_strategy = st.session_state.get("strat_pill_val", "200_EMA")
+    if selected_strategy not in ["200_EMA", "50_EMA"]:
+        selected_strategy = "200_EMA"
 
     # Pre-filter by strategy to calculate dynamic readiness counts
     strat_results = [
@@ -897,9 +897,9 @@ if "Live Scanner" in nav_page:
         with col_strat:
             strat_choice = st.pills(
                 "Strategy",
-                options=["50_EMA", "200_EMA"],
+                options=["200_EMA", "50_EMA"],
                 default=selected_strategy,
-                format_func=lambda x: "🔥 50 EMA" if x == "50_EMA" else "🛡️ 200 EMA",
+                format_func=lambda x: "🛡️ 200 EMA" if x == "200_EMA" else "🔥 50 EMA",
                 key="strat_pill_val",
                 label_visibility="collapsed",
             )
@@ -1089,7 +1089,7 @@ elif "Backtesting Hub" in nav_page:
         with col_bt1:
             bt_strat = st.selectbox(
                 "Select Backtest Strategy",
-                options=["COMBINED", "50_EMA", "200_EMA"],
+                options=["200_EMA", "50_EMA", "COMBINED"],
                 format_func=lambda x: "Combined Portfolio (50 EMA + 200 EMA)" if x == "COMBINED" else STRATEGIES[x].name,
                 key="bt_strat_select",
                 label_visibility="collapsed",
